@@ -171,6 +171,12 @@ Trang nhận HTML: sửa trong `receiver/` rồi chạy `python receiver/build.p
 - APK ký bằng khóa debug Android (bản nội bộ). Muốn phát hành cần ký release riêng (`QBEAM_KEYSTORE`, xem `android/README.md`).
 - Kích thước tối đa theo protocol 256 MB; 5–10 MB là vùng thiết kế chính.
 
+## Hashtag & topics
+
+[#QRCode](https://github.com/topics/qr-code) · [#AnimatedQRCode](https://github.com/topics/animated-qr-codes) · [#OfflineFileTransfer](https://github.com/topics/offline-file-transfer) · [#FileSharing](https://github.com/topics/file-sharing) · [#AirGapped](https://github.com/topics/air-gapped) · [#OpticalTransfer](https://github.com/topics/optical-transfer) · [#FountainCodes](https://github.com/topics/fountain-codes) · [#DataTransfer](https://github.com/topics/data-transfer) · [#NoInternet](https://github.com/topics/no-internet) · [#AirDropAlternative](https://github.com/topics/airdrop-alternative) · [#Rust](https://github.com/topics/rust) · [#Egui](https://github.com/topics/egui) · [#Android](https://github.com/topics/android) · [#ZXing](https://github.com/topics/zxing) · [#WASM](https://github.com/topics/wasm) · [#Windows](https://github.com/topics/windows) · [#QRDrop](https://github.com/topics/qrdrop) · [#Secviva](https://github.com/topics/secviva)
+
+Repository topics: https://github.com/lavie3k/qrdrop/topics — gồm `qr-code`, `qr-codes`, `animated-qr-codes`, `qr-transfer`, `offline-file-transfer`, `file-sharing`, `air-gapped`, `optical-transfer`, `fountain-codes`, `zxing`, `rust`, `egui`, `android`, `windows`, `wasm`, `airdrop-alternative`, `no-internet`, `data-transfer`, `secviva`, `qrdrop`.
+
 ## Nghiên cứu dự án có sẵn và lựa chọn thiết kế
 
 | Dự án | Nhận xét |

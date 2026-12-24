@@ -172,6 +172,12 @@ HTML receiver: edit files under `receiver/` and run `python receiver/build.py` f
 - The APK is signed with the Android debug key (internal build). Public distribution requires your own release signing (`QBEAM_KEYSTORE`, see `android/README.md`).
 - Protocol maximum is 256 MB; 5–10 MB is the primary design target.
 
+## Hashtags & topics
+
+[#QRCode](https://github.com/topics/qr-code) · [#AnimatedQRCode](https://github.com/topics/animated-qr-codes) · [#OfflineFileTransfer](https://github.com/topics/offline-file-transfer) · [#FileSharing](https://github.com/topics/file-sharing) · [#AirGapped](https://github.com/topics/air-gapped) · [#OpticalTransfer](https://github.com/topics/optical-transfer) · [#FountainCodes](https://github.com/topics/fountain-codes) · [#DataTransfer](https://github.com/topics/data-transfer) · [#NoInternet](https://github.com/topics/no-internet) · [#AirDropAlternative](https://github.com/topics/airdrop-alternative) · [#Rust](https://github.com/topics/rust) · [#Egui](https://github.com/topics/egui) · [#Android](https://github.com/topics/android) · [#ZXing](https://github.com/topics/zxing) · [#WASM](https://github.com/topics/wasm) · [#Windows](https://github.com/topics/windows) · [#QRDrop](https://github.com/topics/qrdrop) · [#Secviva](https://github.com/topics/secviva)
+
+Repository topics: https://github.com/lavie3k/qrdrop/topics — `qr-code`, `qr-codes`, `animated-qr-codes`, `qr-transfer`, `offline-file-transfer`, `file-sharing`, `air-gapped`, `optical-transfer`, `fountain-codes`, `zxing`, `rust`, `egui`, `android`, `windows`, `wasm`, `airdrop-alternative`, `no-internet`, `data-transfer`, `secviva`, `qrdrop`.
+
 ## Prior art and design choices
 
 | Project | Notes |
