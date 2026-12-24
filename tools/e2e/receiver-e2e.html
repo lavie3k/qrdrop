@@ -1,0 +1,108 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>QRDrop receiver e2e</title>
+<style>
+  body { margin: 16px; background: #0b0f15; color: #e8eef5; font: 14px system-ui, sans-serif; }
+  #grid { display: flex; gap: 18px; align-items: flex-start; }
+  iframe { width: 520px; height: 640px; border: 1px solid #334; border-radius: 10px; background: #111; }
+  canvas { width: 435px; height: 290px; image-rendering: pixelated; border: 1px solid #334; border-radius: 6px; }
+  #result { margin-top: 14px; padding: 12px; border-radius: 8px; background: #13202a; white-space: pre-wrap; }
+  h1 { font-size: 18px; }
+</style>
+</head>
+<body>
+<h1>QRDrop e2e: Rust QR frames → receiver.js/camera pipeline → saved file</h1>
+<div id="grid">
+  <iframe id="rx" src="/dist/qrdrop-receiver.html"></iframe>
+  <div>
+    <canvas id="c" width="435" height="290"></canvas>
+    <pre id="stats">starting…</pre>
+  </div>
+</div>
+<pre id="result">RUNNING</pre>
+<script>
+(async () => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const toHex = buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
+  const sha256 = async bytes => toHex(await crypto.subtle.digest("SHA-256", bytes));
+
+  const meta = await (await fetch("out/frames.json")).json();
+  const expected = new Uint8Array(await (await fetch("out/expected.bin")).arrayBuffer());
+  const expectedSha = await sha256(expected);
+
+  const iframe = document.getElementById("rx");
+  if (iframe.contentDocument && iframe.contentDocument.readyState === "complete") await sleep(300);
+  else await new Promise(r => iframe.addEventListener("load", r, { once: true }));
+  const win = iframe.contentWindow;
+  for (let i = 0; i < 200 && !win.qbeamReceiver; i++) await sleep(50);
+  if (!win.qbeamReceiver) throw new Error("receiver hook not ready");
+
+  const canvas = document.getElementById("c");
+  // Draw at 3 px/module (camera-like scale): the receiver's decoder expects real camera
+  // resolution, and the 2x2 v30 frame is only 290 modules square.
+  const SCALE = 3;
+  canvas.width = meta.width * SCALE;
+  canvas.height = meta.height * SCALE;
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  const images = [];
+  for (let i = 0; i < meta.frames; i++) {
+    const img = new Image();
+    img.src = "out/frame_" + String(i).padStart(4, "0") + ".png";
+    await img.decode();
+    images.push(img);
+  }
+  ctx.drawImage(images[0], 0, 0, canvas.width, canvas.height);
+  const stream = canvas.captureStream(30);
+  await win.qbeamReceiver.useStream(stream);
+
+  let idx = 0;
+  const started = performance.now();
+  const timer = setInterval(() => {
+    ctx.drawImage(images[idx % images.length], 0, 0, canvas.width, canvas.height);
+    idx++;
+    const status = win.document.getElementById("status");
+    document.getElementById("stats").textContent =
+      "frames drawn=" + idx + " · receiver: " + (status ? status.textContent : "");
+  }, 1000 / 15);
+
+  let last = null;
+  const deadline = performance.now() + 45000;
+  while (performance.now() < deadline) {
+    await sleep(100);
+    last = win.qbeamReceiver.last;
+    if (last) break;
+  }
+  clearInterval(timer);
+  if (!last) {
+    const err = win.document.getElementById("error");
+    const status = win.document.getElementById("status");
+    throw new Error("timeout: status=" + (status && status.textContent) + " error=" + (err && err.textContent));
+  }
+
+  const gotSha = await sha256(last.bytes);
+  const sameBytes = last.bytes.length === expected.length && last.bytes.every((b, i) => b === expected[i]);
+  const ok = last.name === meta.filename && gotSha === expectedSha && sameBytes;
+  const result = {
+    ok,
+    name: last.name,
+    expectedName: meta.filename,
+    bytes: last.bytes.length,
+    expectedBytes: expected.length,
+    sha256: gotSha,
+    expectedSha256: expectedSha,
+    ms: last.ms,
+    framesDrawn: idx,
+    wallSeconds: (performance.now() - started) / 1000,
+  };
+  window.__e2e = result;
+  document.getElementById("result").textContent = (ok ? "PASS\n" : "FAIL\n") + JSON.stringify(result, null, 2);
+})().catch(e => {
+  window.__e2e = { ok: false, error: String(e && e.stack || e) };
+  document.getElementById("result").textContent = "FAIL\n" + (e && e.stack || e);
+});
+</script>
+</body>
+</html>

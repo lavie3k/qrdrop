@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- QRDrop launcher mark: three finder patterns + data modules inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- finder frames (white) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M24,24h16v16h-16z M28,28v8h8v-8z M68,24h16v16h-16z M72,28v8h8v-8z M24,68h16v16h-16z M28,72v8h8v-8z" />
+    <!-- finder centers (accent) -->
+    <path
+        android:fillColor="#FF2DD4BE"
+        android:pathData="M30,30h4v4h-4z M74,30h4v4h-4z M30,74h4v4h-4z" />
+    <!-- data modules (accent) -->
+    <path
+        android:fillColor="#FF2DD4BE"
+        android:pathData="M68,68h5v5h-5z M77,68h5v5h-5z M70,76h4v4h-4z M79,75h4v4h-4z M68,79h5v5h-5z M75,82h4v4h-4z" />
+    <!-- data modules (white) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M60,68h4v4h-4z M68,60h4v4h-4z M76,60h8v4h-8z M60,76h4v4h-4z M84,68h2v9h-2z M68,84h12v2h-12z" />
+</vector>

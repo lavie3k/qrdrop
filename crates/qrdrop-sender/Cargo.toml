@@ -1,0 +1,17 @@
+[package]
+name = "qrdrop-sender"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "QRDrop desktop sender: pick a file, show an animated qbeam-v3 QR stream"
+
+[dependencies]
+qrdrop-core = { path = "../qrdrop-core" }
+eframe = { version = "=0.32.3", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+rfd = "=0.15.4"
+qrcodegen = "1.8"
+getrandom = "0.4"
+
+[dev-dependencies]
+rqrr = "0.9"
+png = "0.17"

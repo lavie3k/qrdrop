@@ -1,0 +1,22 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Android / Gradle
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/core/build/
+/android/local.properties
+*.iml
+.kotlin/
+
+# E2E harness
+/tools/e2e/node_modules/
+/tools/e2e/out/
+/tools/e2e/package-lock.json
+
+# Logs / OS
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,57 @@
+   Compiling qrdrop-core v0.1.0 (C:\Users\jodo\Downloads\qrdrop\crates\qrdrop-core)
+    Finished `release` profile [optimized] target(s) in 48.29s
+     Running `target\release\examples\e2e.exe`
+
+=== 5 MB ngẫu nhiên · 1 mã (1×1) · 30 fps: 5242880 bytes, T=1710, 1 QR/frame @ 30 fps ===
+file=5242880 encoded=5242880 (raw) container=5242955 K=3067 S=2 prep=105 ms
+delivered=3077 dropped=730 symbols_used=3807 source=3067 overhead=1.241x
+wire=(22+1710) B/QR · offered=50.1 KB/s · theoretical screen time=126.9 s · simulated wall=1.26 s (decode 0.69 s)
+SHA-256 verified, filename preserved: "Báo cáo cuối năm (bản thử).bin"
+
+=== 5 MB ngẫu nhiên · 2 mã (2×1) · 30 fps: 5242880 bytes, T=1710, 2 QR/frame @ 30 fps ===
+file=5242880 encoded=5242880 (raw) container=5242955 K=3067 S=2 prep=376 ms
+delivered=3077 dropped=730 symbols_used=3807 source=3067 overhead=1.241x
+wire=(22+1710) B/QR · offered=100.2 KB/s · theoretical screen time=63.5 s · simulated wall=8.84 s (decode 5.10 s)
+SHA-256 verified, filename preserved: "Báo cáo cuối năm (bản thử).bin"
+
+=== 5 MB ngẫu nhiên · 4 mã (2×2) · 30 fps: 5242880 bytes, T=1710, 4 QR/frame @ 30 fps ===
+file=5242880 encoded=5242880 (raw) container=5242955 K=3067 S=2 prep=539 ms
+delivered=3077 dropped=730 symbols_used=3807 source=3067 overhead=1.241x
+wire=(22+1710) B/QR · offered=200.4 KB/s · theoretical screen time=31.7 s · simulated wall=6.03 s (decode 3.05 s)
+SHA-256 verified, filename preserved: "Báo cáo cuối năm (bản thử).bin"
+
+=== 5 MB ngẫu nhiên · 6 mã (3×2) · 30 fps: 5242880 bytes, T=1710, 6 QR/frame @ 30 fps ===
+file=5242880 encoded=5242880 (raw) container=5242955 K=3067 S=2 prep=1583 ms
+delivered=3077 dropped=730 symbols_used=3807 source=3067 overhead=1.241x
+wire=(22+1710) B/QR · offered=300.6 KB/s · theoretical screen time=21.1 s · simulated wall=6.11 s (decode 3.04 s)
+SHA-256 verified, filename preserved: "Báo cáo cuối năm (bản thử).bin"
+
+=== 10 MB ngẫu nhiên · 1 mã (1×1) · 30 fps: 10485760 bytes, T=1710, 1 QR/frame @ 30 fps ===
+file=10485760 encoded=10485760 (raw) container=10485835 K=6133 S=3 prep=1654 ms
+delivered=6205 dropped=1545 symbols_used=7750 source=6133 overhead=1.264x
+wire=(22+1710) B/QR · offered=50.1 KB/s · theoretical screen time=258.3 s · simulated wall=3.06 s (decode 1.66 s)
+SHA-256 verified, filename preserved: "Báo cáo cuối năm (bản thử).bin"
+
+=== 10 MB ngẫu nhiên · 2 mã (2×1) · 30 fps: 10485760 bytes, T=1710, 2 QR/frame @ 30 fps ===
+file=10485760 encoded=10485760 (raw) container=10485835 K=6133 S=3 prep=316 ms
+delivered=6205 dropped=1545 symbols_used=7750 source=6133 overhead=1.264x
+wire=(22+1710) B/QR · offered=100.2 KB/s · theoretical screen time=129.2 s · simulated wall=3.80 s (decode 2.11 s)
+SHA-256 verified, filename preserved: "Báo cáo cuối năm (bản thử).bin"
+
+=== 10 MB ngẫu nhiên · 4 mã (2×2) · 30 fps: 10485760 bytes, T=1710, 4 QR/frame @ 30 fps ===
+file=10485760 encoded=10485760 (raw) container=10485835 K=6133 S=3 prep=1218 ms
+delivered=6205 dropped=1545 symbols_used=7750 source=6133 overhead=1.264x
+wire=(22+1710) B/QR · offered=200.4 KB/s · theoretical screen time=64.6 s · simulated wall=6.66 s (decode 3.87 s)
+SHA-256 verified, filename preserved: "Báo cáo cuối năm (bản thử).bin"
+
+=== 10 MB ngẫu nhiên · 6 mã (3×2) · 30 fps: 10485760 bytes, T=1710, 6 QR/frame @ 30 fps ===
+file=10485760 encoded=10485760 (raw) container=10485835 K=6133 S=3 prep=641 ms
+delivered=6205 dropped=1545 symbols_used=7750 source=6133 overhead=1.264x
+wire=(22+1710) B/QR · offered=300.6 KB/s · theoretical screen time=43.1 s · simulated wall=7.65 s (decode 4.36 s)
+SHA-256 verified, filename preserved: "Báo cáo cuối năm (bản thử).bin"
+
+=== 10 MB văn bản (gzip) · 4 mã (2×2) · 30 fps: 10485760 bytes, T=1710, 4 QR/frame @ 30 fps ===
+file=10485760 encoded=772916 (gzip) container=772991 K=453 S=1 prep=1513 ms
+delivered=454 dropped=91 symbols_used=545 source=453 overhead=1.203x
+wire=(22+1710) B/QR · offered=200.4 KB/s · theoretical screen time=4.5 s · simulated wall=0.06 s (decode 0.04 s)
+SHA-256 verified, filename preserved: "Báo cáo cuối năm (bản thử).bin"
