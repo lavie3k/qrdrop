@@ -1,5 +1,7 @@
 # QRDrop — chia sẻ tệp qua chuỗi mã QR, hoàn toàn ngoại tuyến
 
+**Tiếng Việt** · [English](README.en.md)
+
 **Phiên bản:** [v0.1.0](https://github.com/lavie3k/qrdrop/releases/tag/v0.1.0) · **Ghi chú phát hành:** [RELEASE.md](RELEASE.md)
 
 Chọn tệp trên máy tính → ứng dụng phát lưới mã QR động → điện thoại hướng camera vào màn hình → nhận lại **đúng tệp, đúng tên gốc**; không cần Internet, Wi-Fi, Bluetooth hay cáp. Ghi công **secviva.com**.
@@ -8,6 +10,22 @@ Chọn tệp trên máy tính → ứng dụng phát lưới mã QR động → 
 - **Receiver Android**: APK `dist/qrdrop-receiver.apk` (CameraX + zxing-cpp, không có quyền `INTERNET`), dựa trên receiver native của qbeam v0.2.1 (Apache-2.0), đã Việt hóa, lưu vào `Downloads/QRDrop`, có **icon launcher QRDrop** mới.
 - **Receiver HTML**: `dist/qrdrop-receiver.html` — một tệp HTML offline, nhúng zxing-wasm + codec qbeam v3; footer pill `secviva.com` căn giữa, có padding an toàn cho màn hình điện thoại.
 - **Protocol**: tương thích **qbeam protocol v3** (magic `0xB3 0x71`, fountain code phân đoạn GF(2), CRC-32 mỗi khung, SHA-256 toàn tệp, gzip tùy chọn). Sender Rust dùng được với receiver qbeam v0.2.1 gốc.
+
+## Hình ảnh minh hoạ
+
+| Home — Tối | Home — Sáng |
+| --- | --- |
+| [![Home — Tối](docs/screenshots/home-dark.png)](docs/screenshots/home-dark.png) | [![Home — Sáng](docs/screenshots/home-light.png)](docs/screenshots/home-light.png) |
+
+![Màn hình chuẩn bị](docs/screenshots/prepare.png)
+
+| Đang phát — đủ 100% dữ liệu gốc | Màn hình kết quả |
+| --- | --- |
+| [![Đang phát 100%](docs/screenshots/streaming-100.png)](docs/screenshots/streaming-100.png) | [![Màn hình kết quả](docs/screenshots/result.png)](docs/screenshots/result.png) |
+
+<p align="center">
+  <img src="docs/screenshots/html-receiver-mobile.png" alt="Trang nhận HTML trên khung điện thoại 390px" width="320">
+</p>
 
 ## Luồng sử dụng
 
@@ -83,7 +101,7 @@ Kết quả sau thay đổi cuối cùng:
 - `qrdrop-sender --lib`: **5 test pass** — trong đó round-trip QR qua rqrr giải từng tile ở 3 px/module cho **cả 4 cấu hình 1/2/4/6 mã** với dữ liệu nhị phân không nén.
 - Browser e2e: **PASS** — 20 khung PNG do Rust render (mặc định **2×2, v30, T=1710**, 48 KiB, K=29) → `qrdrop-receiver.html` (zxing-wasm + codec JS) → nhận đúng **49.152 byte**, đúng tên `Báo cáo cuối năm (bản thử).bin`, SHA-256 khớp; **0,64 giây** (thời gian nhận) trong **1,51 giây** tổng thử nghiệm. Ảnh: `tools/e2e/e2e-result.png`.
 - Core benchmark: 5 MB / 10 MB ngẫu nhiên cho cả 1/2/4/6 mã + 10 MB văn bản gzip; mọi trường hợp SHA-256 và tên tệp khớp (`tools/e2e/core-benchmark.txt`).
-- Giao diện thật (chụp màn hình 1920×1080 @125%, DPI-aware):
+- Giao diện thật (chụp màn hình 1920×1080 @125%, DPI-aware; bản sao trong `docs/screenshots/` được nhúng trong mục Hình ảnh minh hoạ):
   - `tools/e2e/gui-secviva-home.png` — Home tiếng Việt, theme Tối, có chọn ngôn ngữ/giao diện và dòng ghi công `secviva.com` trên thanh trạng thái + chân trang.
   - `tools/e2e/gui-secviva-light-home.png` — Home theme Sáng.
   - `tools/e2e/gui-secviva-prep.png` — màn hình chuẩn bị tiếng Việt, đếm ngược 7 (của 8 giây), tùy chỉnh 4 mã / 30 fps / 8 giây, giải thích “Quét mã nào? Cả 4 mã!”, chân trang `secviva.com`.
