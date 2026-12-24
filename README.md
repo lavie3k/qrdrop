@@ -1,5 +1,7 @@
 # QRDrop — chia sẻ tệp qua chuỗi mã QR, hoàn toàn ngoại tuyến
 
+**Phiên bản:** [v0.1.0](https://github.com/lavie3k/qrdrop/releases/tag/v0.1.0) · **Ghi chú phát hành:** [RELEASE.md](RELEASE.md)
+
 Chọn tệp trên máy tính → ứng dụng phát lưới mã QR động → điện thoại hướng camera vào màn hình → nhận lại **đúng tệp, đúng tên gốc**; không cần Internet, Wi-Fi, Bluetooth hay cáp. Ghi công **secviva.com**.
 
 - **Sender**: ứng dụng desktop Windows viết bằng Rust + egui (`crates/qrdrop-sender`), đóng gói sẵn `dist/QRDrop.exe`.
