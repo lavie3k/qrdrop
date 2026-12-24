@@ -10,15 +10,21 @@
 //! Progress therefore measures how much source data has been displayed, and the result screen
 //! says explicitly that it confirms the sender side while the phone shows its own saved message.
 
-use crate::qr::{encode_qr, GridConfig, QrCount, QrGrid};
+use crate::host::{HostController, HostStatus};
+use crate::qr::{encode_qr, url_qr_color_image, GridConfig, QrCount, QrGrid};
 use crate::util::{
-    ensure_receiver, fmt_bytes, fmt_duration, monitor_size_px, open_in_browser, random_session,
+    ensure_receiver, fmt_bytes, fmt_duration, monitor_size_px, open_in_browser, open_url,
+    random_session,
 };
 use eframe::egui::{
     self, Align, Align2, Color32, FontFamily, FontId, Frame, Key, Layout, Margin, RichText, Sense,
     Stroke, Vec2,
 };
 use qrdrop_core::{encode_code, prepare_file, Encoder, Encoding, PreparedFile};
+use raw_window_handle::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle,
+    RawWindowHandle, WindowHandle,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -285,6 +291,36 @@ struct ProgressInfo {
     source_done: bool,
 }
 
+/// Parent window handle passed to rfd so native file dialogs are owned by—and always appear
+/// above—the QRDrop window.
+#[derive(Clone)]
+struct ParentWindow {
+    window: RawWindowHandle,
+    display: RawDisplayHandle,
+}
+
+impl HasWindowHandle for ParentWindow {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        Ok(unsafe { WindowHandle::borrow_raw(self.window.clone()) })
+    }
+}
+
+impl HasDisplayHandle for ParentWindow {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        Ok(unsafe { DisplayHandle::borrow_raw(self.display.clone()) })
+    }
+}
+
+fn auto_count_for_size(size: Vec2) -> QrCount {
+    if size.y >= 720.0 && size.x >= 1100.0 {
+        QrCount::Four
+    } else if size.y >= 520.0 && size.x >= 720.0 {
+        QrCount::Two
+    } else {
+        QrCount::One
+    }
+}
+
 #[derive(Clone)]
 struct ShareResult {
     filename: String,
@@ -330,6 +366,15 @@ pub struct QrDropApp {
     auto_maximize_wait: u8,
     maximize_retries: u8,
     last_module_px: u32,
+    show_host: bool,
+    host: HostController,
+    host_status: HostStatus,
+    host_qr_url: Option<String>,
+    host_qr_tex: Option<egui::TextureHandle>,
+    host_copied: bool,
+    parent_window: Option<ParentWindow>,
+    last_viewport_size: Option<Vec2>,
+    home_was_maximized: bool,
 }
 
 impl QrDropApp {
@@ -364,6 +409,22 @@ impl QrDropApp {
             .map(|v| v.min(MAX_COUNTDOWN_SECS))
             .unwrap_or(DEFAULT_COUNTDOWN_SECS);
         apply_visuals(&cc.egui_ctx, dark_mode);
+        let open_host = matches!(
+            env("QRDROP_OPEN_HOST").as_deref(),
+            Some("1" | "true" | "TRUE" | "yes")
+        );
+        let auto_host = matches!(
+            env("QRDROP_AUTOHOST").as_deref(),
+            Some("1" | "true" | "TRUE" | "yes")
+        );
+        let parent_window = cc
+            .window_handle()
+            .ok()
+            .zip(cc.display_handle().ok())
+            .map(|(w, d)| ParentWindow {
+                window: w.as_raw(),
+                display: d.as_raw(),
+            });
         let mut app = Self {
             prepared: None,
             encoder: None,
@@ -391,7 +452,19 @@ impl QrDropApp {
             auto_maximize_wait: 0,
             maximize_retries: 0,
             last_module_px: 0,
+            show_host: open_host,
+            host: HostController::new(),
+            host_status: HostStatus::Stopped,
+            host_qr_url: None,
+            host_qr_tex: None,
+            host_copied: false,
+            parent_window,
+            last_viewport_size: None,
+            home_was_maximized: false,
         };
+        if auto_host {
+            app.start_hosting();
+        }
         if lang == Lang::En {
             cc.egui_ctx
                 .send_viewport_cmd(egui::ViewportCommand::Title(app.window_title()));
@@ -495,6 +568,7 @@ impl QrDropApp {
             Ok(p) => {
                 self.error = None;
                 self.notice = None;
+                self.show_host = false;
                 self.prepared = Some(p);
                 self.encoder = None;
                 self.running = false;
@@ -502,6 +576,7 @@ impl QrDropApp {
                 self.reset_play_clock();
                 self.restart_encoder(true);
                 self.begin_countdown();
+                self.home_was_maximized = self.maximized;
                 self.auto_maximize = !self.maximized;
                 self.auto_maximize_wait = 0;
             }
@@ -713,24 +788,70 @@ impl QrDropApp {
 
     fn pick_file(&mut self) {
         let lang = self.lang;
-        if let Some(path) = rfd::FileDialog::new()
-            .set_title(tr!(
-                lang,
-                "Chọn tệp để chia sẻ",
-                "Choose a file to share"
-            ))
-            .pick_file()
-        {
+        let dialog = rfd::FileDialog::new().set_title(tr!(
+            lang,
+            "Chọn tệp để chia sẻ",
+            "Choose a file to share"
+        ));
+        // Own the dialog by the QRDrop HWND so it is always shown above the app window
+        // (without a parent, Windows can open it behind a maximized/foreground app).
+        let dialog = match &self.parent_window {
+            Some(parent) => dialog.set_parent(parent),
+            None => dialog,
+        };
+        if let Some(path) = dialog.pick_file() {
             self.load_file(path);
         }
     }
 
     fn set_maximized(&mut self, ctx: &egui::Context, on: bool) {
         self.maximized = on;
-        self.maximize_retries = if on { 30 } else { 0 };
+        // Keep re-asserting until the OS reports the requested state; also prevents the
+        // viewport-sync pass from reading a stale state in the same frame.
+        self.maximize_retries = if on { 30 } else { 15 };
         ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(on));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         ctx.request_repaint();
+    }
+
+    /// Follow real window state changes made from the Windows title bar (maximize, restore,
+    /// resize, minimize) instead of only tracking our own buttons. When the countdown is
+    /// running and the user has not chosen a QR count, enlarge/shrink the QR grid to match the
+    /// window: maximized/big -> 4 codes, normal window -> 2 codes, very small -> 1 code.
+    fn sync_window_state(&mut self, ctx: &egui::Context) {
+        let (vp_maximized, minimized) = ctx.input(|i| {
+            let vp = i.viewport();
+            (vp.maximized, vp.minimized.unwrap_or(false))
+        });
+        if self.maximize_retries == 0 && !self.auto_maximize {
+            if let Some(actual) = vp_maximized {
+                if actual != self.maximized {
+                    self.maximized = actual;
+                    ctx.request_repaint();
+                }
+            }
+        }
+        let size = ctx.screen_rect().size();
+        let changed = self.last_viewport_size.map_or(true, |last| {
+            (last.x - size.x).abs() > 1.0 || (last.y - size.y).abs() > 1.0
+        });
+        if changed && !minimized {
+            self.last_viewport_size = Some(size);
+            if self.prepared.is_some()
+                && self.result.is_none()
+                && !self.running
+                && self.countdown.is_some()
+                && !self.count_user_set
+            {
+                let wanted = auto_count_for_size(size);
+                if wanted != self.qr_count {
+                    self.qr_count = wanted;
+                    self.encoder = None;
+                    self.restart_encoder(true);
+                }
+            }
+            ctx.request_repaint();
+        }
     }
 
     fn toggle_maximize(&mut self, ctx: &egui::Context) {
@@ -753,25 +874,29 @@ impl QrDropApp {
         self.notice = None;
         self.auto_maximize = false;
         self.auto_maximize_wait = 0;
-        self.maximized = false;
-        self.maximize_retries = 0;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+        let target_max = self.home_was_maximized;
+        self.maximized = target_max;
+        self.maximize_retries = 18;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(target_max));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         ctx.request_repaint();
     }
 
     fn save_receiver_dialog(&mut self) {
         let lang = self.lang;
-        if let Some(path) = rfd::FileDialog::new()
+        let dialog = rfd::FileDialog::new()
             .set_title(tr!(
                 lang,
                 "Lưu trang nhận QRDrop (mở bằng trình duyệt điện thoại)",
                 "Save the QRDrop receiver page (open in a phone browser)"
             ))
             .set_file_name("qrdrop-receiver.html")
-            .add_filter(tr!(lang, "Trang HTML", "HTML page"), &["html"])
-            .save_file()
-        {
+            .add_filter(tr!(lang, "Trang HTML", "HTML page"), &["html"]);
+        let dialog = match &self.parent_window {
+            Some(parent) => dialog.set_parent(parent),
+            None => dialog,
+        };
+        if let Some(path) = dialog.save_file() {
             match std::fs::write(&path, RECEIVER_HTML) {
                 Ok(()) => {
                     self.error = None;
@@ -817,6 +942,724 @@ impl QrDropApp {
                     .into(),
                 )
             }
+        }
+    }
+
+    fn start_hosting(&mut self) {
+        self.host.start(RECEIVER_HTML);
+        self.host_status = self.host.status();
+        self.host_qr_url = None;
+        self.host_qr_tex = None;
+        self.host_copied = false;
+    }
+
+    fn stop_hosting(&mut self) {
+        self.host.stop();
+        self.host_status = self.host.status();
+        self.host_qr_url = None;
+        self.host_qr_tex = None;
+        self.host_copied = false;
+    }
+
+    fn poll_host(&mut self, ctx: &egui::Context) {
+        let status = self.host.status();
+        if status != self.host_status {
+            self.host_status = status;
+            self.host_copied = false;
+        }
+        if let HostStatus::Running { public_url, .. } = &self.host_status {
+            if self.host_qr_url.as_deref() != Some(public_url.as_str()) {
+                match url_qr_color_image(public_url, 8) {
+                    Ok(image) => {
+                        self.host_qr_tex = Some(ctx.load_texture(
+                            "qrdrop-host-url",
+                            image,
+                            egui::TextureOptions::NEAREST,
+                        ));
+                        self.host_qr_url = Some(public_url.clone());
+                    }
+                    Err(e) => {
+                        self.host_qr_tex = None;
+                        self.host_qr_url = Some(public_url.clone());
+                        self.error = Some(e);
+                    }
+                }
+            }
+        } else if self.host_qr_tex.is_some() || self.host_qr_url.is_some() {
+            self.host_qr_tex = None;
+            self.host_qr_url = None;
+        }
+        if self.host_status.is_working() {
+            ctx.request_repaint_after(Duration::from_millis(150));
+        } else if self.host_status.is_active() {
+            ctx.request_repaint_after(Duration::from_millis(800));
+        }
+    }
+
+    fn host_top_bar(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let pal = self.palette();
+        let maximized = self.maximized;
+        let status = self.host_status.clone();
+        let is_running = matches!(&status, HostStatus::Running { .. });
+        let active = status.is_active();
+        let status_text = match &status {
+            HostStatus::Stopped => tr!(lang, "Chưa host", "Not hosting").to_string(),
+            HostStatus::StartingLocal { .. } => {
+                tr!(lang, "Đang mở server cục bộ…", "Starting local server…").to_string()
+            }
+            HostStatus::Downloading { .. } => {
+                tr!(lang, "Đang tải cloudflared…", "Downloading cloudflared…").to_string()
+            }
+            HostStatus::StartingTunnel { .. } => tr!(
+                lang,
+                "Đang tạo Cloudflare Tunnel…",
+                "Starting Cloudflare Tunnel…"
+            )
+            .to_string(),
+            HostStatus::Running { .. } => {
+                tr!(lang, "Đang chạy · HTTPS", "Running · HTTPS").to_string()
+            }
+            HostStatus::Error { .. } => {
+                tr!(lang, "Lỗi · chưa host", "Error · not hosted").to_string()
+            }
+        };
+        let status_color = match &status {
+            HostStatus::Running { .. } => pal.accent,
+            HostStatus::Error { .. } => pal.error,
+            HostStatus::Stopped => pal.muted,
+            _ => pal.warn,
+        };
+        let mut back = false;
+        let mut pick = false;
+        let mut stop = false;
+        let mut toggle_max = false;
+        let frame = Frame::NONE
+            .fill(pal.panel)
+            .inner_margin(Margin::symmetric(14, 7));
+        egui::TopBottomPanel::top("host_top")
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(egui::Button::new(
+                            RichText::new(tr!(lang, "< Quay lại", "< Back")).strong(),
+                        ))
+                        .on_hover_text(tr!(
+                            lang,
+                            "Về màn hình chính (Esc) — host vẫn chạy nền",
+                            "Back to home (Esc) — hosting keeps running in the background"
+                        ))
+                        .clicked()
+                    {
+                        back = true;
+                    }
+                    ui.label(
+                        RichText::new("Web Receiver")
+                            .font(semibold(16.0))
+                            .color(pal.accent),
+                    );
+                    ui.label(RichText::new(status_text).size(12.5).color(status_color));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .button(if maximized {
+                                tr!(lang, "Thu nhỏ (F11)", "Restore (F11)")
+                            } else {
+                                tr!(lang, "Phóng to (F11)", "Maximize (F11)")
+                            })
+                            .clicked()
+                        {
+                            toggle_max = true;
+                        }
+                        if is_running
+                            && ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(tr!(
+                                            lang,
+                                            "Chọn tệp để chia sẻ",
+                                            "Choose file to share"
+                                        ))
+                                        .strong()
+                                        .color(pal.accent_dark),
+                                    )
+                                    .fill(pal.accent),
+                                )
+                                .clicked()
+                        {
+                            pick = true;
+                        }
+                        if active
+                            && ui
+                                .button(tr!(lang, "Dừng host", "Stop hosting"))
+                                .clicked()
+                        {
+                            stop = true;
+                        }
+                    });
+                });
+            });
+        if back {
+            self.show_host = false;
+        }
+        if toggle_max {
+            self.toggle_maximize(ctx);
+        }
+        if stop {
+            self.stop_hosting();
+        }
+        if pick {
+            self.pick_file();
+        }
+    }
+
+    fn host_screen(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let pal = self.palette();
+        let status = self.host_status.clone();
+        let qr_tex = self.host_qr_tex.as_ref().map(|t| t.id());
+        let copied = self.host_copied;
+        let general_error = self.error.clone();
+        let existing_bin = match &status {
+            HostStatus::Stopped => crate::host::find_cloudflared(),
+            _ => None,
+        };
+        let mut start = false;
+        let mut stop = false;
+        let mut pick = false;
+        let mut copy_url: Option<String> = None;
+        let mut open_public: Option<String> = None;
+        let mut open_local: Option<String> = None;
+
+        let frame = Frame::NONE.fill(pal.bg).inner_margin(Margin::symmetric(20, 10));
+        egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                let avail = ui.available_width();
+                let content_w = (avail - 24.0).clamp(360.0, 900.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(((avail - content_w) * 0.5).max(0.0));
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(content_w, 0.0),
+                        Layout::top_down(Align::Center),
+                        |ui| {
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(tr!(
+                                    lang,
+                                    "Trang nhận QRDrop qua web",
+                                    "QRDrop web receiver"
+                                ))
+                                .font(semibold(28.0))
+                                .color(pal.accent),
+                            );
+                            ui.label(
+                                RichText::new(tr!(
+                                    lang,
+                                    "Tự host bằng Cloudflare Quick Tunnel miễn phí — điện thoại quét QR để mở trang nhận, không cần cài APK.",
+                                    "Self-host with a free Cloudflare Quick Tunnel — scan the QR on your phone to open the receiver, no APK install needed."
+                                ))
+                                .size(14.0)
+                                .color(pal.muted),
+                            );
+                            ui.add_space(10.0);
+                            if let Some(e) = &general_error {
+                                Frame::NONE
+                                    .fill(pal.error_bg)
+                                    .corner_radius(8)
+                                    .inner_margin(Margin::symmetric(12, 7))
+                                    .show(ui, |ui| {
+                                        ui.label(RichText::new(e).color(pal.error));
+                                    });
+                                ui.add_space(8.0);
+                            }
+
+                            Frame::NONE
+                                .fill(pal.card)
+                                .corner_radius(12)
+                                .inner_margin(Margin::same(16))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    match &status {
+                                        HostStatus::Stopped => {
+                                            ui.with_layout(
+                                                Layout::top_down(Align::Center),
+                                                |ui| {
+                                                    ui.label(
+                                                        RichText::new(tr!(
+                                                            lang,
+                                                            "Tự host trang nhận (miễn phí)",
+                                                            "Self-host the receiver (free)"
+                                                        ))
+                                                        .font(semibold(20.0))
+                                                        .color(pal.text),
+                                                    );
+                                                    ui.add_space(6.0);
+                                                    ui.label(
+                                                        RichText::new(tr!(
+                                                            lang,
+                                                            "App mở một server cục bộ chỉ phục vụ trang nhận QRDrop, rồi tạo đường hầm HTTPS miễn phí qua Cloudflare Quick Tunnel (không cần tài khoản). Điện thoại quét QR bên dưới để mở trang nhận và bật camera.",
+                                                            "The app serves the QRDrop receiver page from a loopback server, then exposes it over a free Cloudflare Quick Tunnel HTTPS URL (no account required). Scan the QR below on your phone to open the receiver and start the camera."
+                                                        ))
+                                                        .size(13.5)
+                                                        .color(pal.muted),
+                                                    );
+                                                    ui.add_space(4.0);
+                                                    ui.label(
+                                                        RichText::new(tr!(
+                                                            lang,
+                                                            "Tệp không đi qua Cloudflare hay server: dữ liệu vẫn chỉ truyền bằng chuỗi mã QR từ màn hình sang camera. Website chỉ cung cấp trang nhận HTML.",
+                                                            "File data never goes through Cloudflare or the server: it still travels only as the QR stream from screen to camera. The website only serves the receiver HTML."
+                                                        ))
+                                                        .size(13.0)
+                                                        .color(pal.muted),
+                                                    );
+                                                    ui.add_space(8.0);
+                                                    let bin_note = match &existing_bin {
+                                                        Some(p) => tf!(lang,
+                                                            "Đã tìm thấy cloudflared: {}",
+                                                            "Found cloudflared: {}", p.display()),
+                                                        None => tr!(
+                                                            lang,
+                                                            "Chưa có cloudflared — app sẽ tải bản chính thức từ GitHub Cloudflare (~40 MB) một lần vào %LOCALAPPDATA%\\QRDrop\\bin (không cần quyền admin).",
+                                                            "cloudflared not found — the app will download the official Cloudflare release (~40 MB) once into %LOCALAPPDATA%\\QRDrop\\bin (no admin rights needed)."
+                                                        ).to_string(),
+                                                    };
+                                                    ui.label(
+                                                        RichText::new(bin_note)
+                                                            .size(12.5)
+                                                            .color(pal.muted),
+                                                    );
+                                                    ui.add_space(10.0);
+                                                    if primary_button(
+                                                        ui,
+                                                        &pal,
+                                                        tr!(
+                                                            lang,
+                                                            "Bắt đầu host (Cloudflare Tunnel)",
+                                                            "Start hosting (Cloudflare Tunnel)"
+                                                        ),
+                                                    )
+                                                    .clicked()
+                                                    {
+                                                        start = true;
+                                                    }
+                                                },
+                                            );
+                                        }
+                                        HostStatus::StartingLocal { local_url }
+                                        | HostStatus::Downloading { local_url }
+                                        | HostStatus::StartingTunnel { local_url } => {
+                                            ui.with_layout(
+                                                Layout::top_down(Align::Center),
+                                                |ui| {
+                                                    ui.horizontal(|ui| {
+                                                        ui.spinner();
+                                                        let text = match &status {
+                                                            HostStatus::StartingLocal { .. } => tr!(
+                                                                lang,
+                                                                "Đang mở server cục bộ…",
+                                                                "Starting the local server…"
+                                                            ),
+                                                            HostStatus::Downloading { .. } => tr!(
+                                                                lang,
+                                                                "Đang tải cloudflared chính thức (~40 MB)…",
+                                                                "Downloading the official cloudflared (~40 MB)…"
+                                                            ),
+                                                            _ => tr!(
+                                                                lang,
+                                                                "Đang tạo Cloudflare Quick Tunnel…",
+                                                                "Starting the Cloudflare Quick Tunnel…"
+                                                            ),
+                                                        };
+                                                        ui.label(
+                                                            RichText::new(text)
+                                                                .font(semibold(17.0))
+                                                                .color(pal.text),
+                                                        );
+                                                    });
+                                                    ui.add_space(4.0);
+                                                    ui.label(
+                                                        RichText::new(tr!(
+                                                            lang,
+                                                            "Thường mất vài giây; lần đầu tải cloudflared có thể lâu hơn. Giữ kết nối Internet.",
+                                                            "Usually a few seconds; the first cloudflared download can take longer. Keep the Internet connection on."
+                                                        ))
+                                                        .size(13.0)
+                                                        .color(pal.muted),
+                                                    );
+                                                    ui.add_space(6.0);
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(local_url)
+                                                                .monospace()
+                                                                .size(12.5)
+                                                                .color(pal.muted),
+                                                        )
+                                                        .selectable(true),
+                                                    );
+                                                    ui.add_space(8.0);
+                                                    if ui
+                                                        .button(tr!(lang, "Dừng host", "Stop hosting"))
+                                                        .clicked()
+                                                    {
+                                                        stop = true;
+                                                    }
+                                                },
+                                            );
+                                        }
+                                        HostStatus::Running {
+                                            local_url,
+                                            public_url,
+                                        } => {
+                                            ui.with_layout(
+                                                Layout::top_down(Align::Center),
+                                                |ui| {
+                                                    ui.label(
+                                                        RichText::new(tr!(
+                                                            lang,
+                                                            "Trang nhận đang chạy",
+                                                            "Web receiver is live"
+                                                        ))
+                                                        .font(semibold(21.0))
+                                                        .color(pal.accent),
+                                                    );
+                                                    ui.label(
+                                                        RichText::new(tr!(
+                                                            lang,
+                                                            "Quét mã QR này trên điện thoại để mở trang nhận HTTPS",
+                                                            "Scan this QR on your phone to open the HTTPS receiver"
+                                                        ))
+                                                        .size(13.5)
+                                                        .color(pal.text),
+                                                    );
+                                                    ui.add_space(8.0);
+                                                    if let Some(id) = qr_tex {
+                                                        let side = 256.0;
+                                                        let (rect, _) = ui.allocate_exact_size(
+                                                            Vec2::splat(side),
+                                                            Sense::hover(),
+                                                        );
+                                                        let painter = ui.painter_at(rect);
+                                                        painter.rect_filled(
+                                                            rect,
+                                                            12.0,
+                                                            Color32::WHITE,
+                                                        );
+                                                        let inner = rect.shrink(10.0);
+                                                        painter.image(
+                                                            id,
+                                                            inner,
+                                                            egui::Rect::from_min_max(
+                                                                egui::pos2(0.0, 0.0),
+                                                                egui::pos2(1.0, 1.0),
+                                                            ),
+                                                            Color32::WHITE,
+                                                        );
+                                                    } else {
+                                                        ui.add_space(120.0);
+                                                        ui.spinner();
+                                                        ui.label(
+                                                            RichText::new(tr!(
+                                                                lang,
+                                                                "Đang tạo mã QR cho URL…",
+                                                                "Generating the URL QR…"
+                                                            ))
+                                                            .size(13.0)
+                                                            .color(pal.muted),
+                                                        );
+                                                        ui.add_space(120.0);
+                                                    }
+                                                    ui.add_space(8.0);
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(public_url)
+                                                                .monospace()
+                                                                .size(14.5)
+                                                                .color(pal.accent),
+                                                        )
+                                                        .selectable(true),
+                                                    );
+                                                    ui.add_space(8.0);
+                                                    ui.horizontal(|ui| {
+                                                        if primary_button(
+                                                            ui,
+                                                            &pal,
+                                                            tr!(
+                                                                lang,
+                                                                "Chọn tệp để chia sẻ",
+                                                                "Choose file to share"
+                                                            ),
+                                                        )
+                                                        .clicked()
+                                                        {
+                                                            pick = true;
+                                                        }
+                                                        if ui
+                                                            .button(tr!(
+                                                                lang,
+                                                                "Sao chép URL",
+                                                                "Copy URL"
+                                                            ))
+                                                            .clicked()
+                                                        {
+                                                            copy_url = Some(public_url.clone());
+                                                        }
+                                                        if ui
+                                                            .button(tr!(
+                                                                lang,
+                                                                "Mở trên máy tính",
+                                                                "Open on this PC"
+                                                            ))
+                                                            .clicked()
+                                                        {
+                                                            open_public =
+                                                                Some(public_url.clone());
+                                                        }
+                                                        if ui
+                                                            .button(tr!(
+                                                                lang,
+                                                                "Dừng host",
+                                                                "Stop hosting"
+                                                            ))
+                                                            .clicked()
+                                                        {
+                                                            stop = true;
+                                                        }
+                                                    });
+                                                    if copied {
+                                                        ui.label(
+                                                            RichText::new(tr!(
+                                                                lang,
+                                                                "Đã sao chép URL vào clipboard.",
+                                                                "URL copied to the clipboard."
+                                                            ))
+                                                            .size(12.0)
+                                                            .color(pal.accent),
+                                                        );
+                                                    }
+                                                    ui.add_space(6.0);
+                                                    ui.label(
+                                                        RichText::new(tr!(
+                                                            lang,
+                                                            "Mở URL trên điện thoại (quét QR hoặc dán vào trình duyệt) · cấp quyền camera · quay lại đây bấm “Chọn tệp để chia sẻ”. Host vẫn chạy khi bạn quay lại màn hình chính hoặc chuyển sang phát mã QR. Cloudflare vừa cấp URL mới nên DNS có thể cần 10–20 giây để sẵn sàng — nếu điện thoại báo không tìm thấy trang, đợi vài giây rồi thử lại.",
+                                                            "Open the URL on your phone (scan the QR or paste it into a browser) · allow camera access · come back and press “Choose file to share”. Hosting keeps running when you return home or start the QR stream. Cloudflare just issued a fresh URL, so DNS can take 10–20 seconds — if the phone says the site cannot be found, wait a few seconds and retry."
+                                                        ))
+                                                        .size(12.5)
+                                                        .color(pal.muted),
+                                                    );
+                                                    ui.add_space(4.0);
+                                                    ui.label(
+                                                        RichText::new(tr!(
+                                                            lang,
+                                                            "Tệp không đi qua Cloudflare — chỉ trang HTML được host; dữ liệu vẫn truyền qua chuỗi QR từ màn hình sang camera.",
+                                                            "File data never goes through Cloudflare — only the HTML page is hosted; data still travels via the QR stream from screen to camera."
+                                                        ))
+                                                        .size(12.0)
+                                                        .color(pal.muted),
+                                                    );
+                                                    ui.add_space(8.0);
+                                                    ui.horizontal(|ui| {
+                                                        ui.label(
+                                                            RichText::new(tf!(lang,
+                                                                "Cục bộ (chỉ máy này): {local_url}",
+                                                                "Local (this PC only): {local_url}"))
+                                                            .size(12.0)
+                                                            .color(pal.muted),
+                                                        );
+                                                        if ui
+                                                            .small_button(tr!(
+                                                                lang,
+                                                                "Mở local",
+                                                                "Open local"
+                                                            ))
+                                                            .clicked()
+                                                        {
+                                                            open_local =
+                                                                Some(local_url.clone());
+                                                        }
+                                                    });
+                                                },
+                                            );
+                                        }
+                                        HostStatus::Error {
+                                            local_url,
+                                            message,
+                                        } => {
+                                            ui.with_layout(
+                                                Layout::top_down(Align::Center),
+                                                |ui| {
+                                                    ui.label(
+                                                        RichText::new(tr!(
+                                                            lang,
+                                                            "Không tạo được Cloudflare Tunnel",
+                                                            "Could not start the Cloudflare Tunnel"
+                                                        ))
+                                                        .font(semibold(19.0))
+                                                        .color(pal.error),
+                                                    );
+                                                    ui.add_space(6.0);
+                                                    Frame::NONE
+                                                        .fill(pal.error_bg)
+                                                        .corner_radius(8)
+                                                        .inner_margin(Margin::symmetric(12, 8))
+                                                        .show(ui, |ui| {
+                                                            ui.set_width(ui.available_width());
+                                                            ui.label(
+                                                                RichText::new(message)
+                                                                    .size(13.0)
+                                                                    .color(pal.error),
+                                                            );
+                                                        });
+                                                    ui.add_space(6.0);
+                                                    if let Some(u) = local_url {
+                                                        ui.label(
+                                                            RichText::new(tr!(
+                                                                lang,
+                                                                "Server cục bộ vẫn chạy (chỉ dùng để thử trên máy tính này):",
+                                                                "The local server is still running (for testing on this PC only):"
+                                                            ))
+                                                            .size(12.5)
+                                                            .color(pal.muted),
+                                                        );
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                RichText::new(u)
+                                                                    .monospace()
+                                                                    .size(12.5)
+                                                                    .color(pal.accent),
+                                                            )
+                                                            .selectable(true),
+                                                        );
+                                                        if ui
+                                                            .small_button(tr!(
+                                                                lang,
+                                                                "Mở local",
+                                                                "Open local"
+                                                            ))
+                                                            .clicked()
+                                                        {
+                                                            open_local = Some(u.clone());
+                                                        }
+                                                        ui.add_space(4.0);
+                                                    }
+                                                    ui.label(
+                                                        RichText::new(tr!(
+                                                            lang,
+                                                            "Kiểm tra kết nối Internet, tường lửa hoặc cài cloudflared thủ công và đặt biến QRDROP_CLOUDFLARED tới đường dẫn cloudflared.",
+                                                            "Check the Internet connection or firewall, or install cloudflared manually and set QRDROP_CLOUDFLARED to its path."
+                                                        ))
+                                                        .size(12.5)
+                                                        .color(pal.muted),
+                                                    );
+                                                    ui.add_space(10.0);
+                                                    ui.horizontal(|ui| {
+                                                        if primary_button(
+                                                            ui,
+                                                            &pal,
+                                                            tr!(lang, "Thử lại", "Retry"),
+                                                        )
+                                                        .clicked()
+                                                        {
+                                                            start = true;
+                                                        }
+                                                        if ui
+                                                            .button(tr!(
+                                                                lang,
+                                                                "Dừng host",
+                                                                "Stop hosting"
+                                                            ))
+                                                            .clicked()
+                                                        {
+                                                            stop = true;
+                                                        }
+                                                    });
+                                                },
+                                            );
+                                        }
+                                    }
+                                });
+
+                            ui.add_space(12.0);
+                            let steps: [(&str, &str); 3] = if lang.is_en() {
+                                [
+                                    (
+                                        "1 · Start hosting",
+                                        "Cloudflare Quick Tunnel is free and needs no account. If cloudflared is missing, the app downloads the official binary once.",
+                                    ),
+                                    (
+                                        "2 · Scan the QR on your phone",
+                                        "The HTTPS page starts the phone camera. No APK or file copy needed; keep the page open while sharing.",
+                                    ),
+                                    (
+                                        "3 · Pick a file & scan QR frames",
+                                        "Press Choose file to share and stream QR frames as usual. Only the receiver HTML is hosted; file bytes travel optically.",
+                                    ),
+                                ]
+                            } else {
+                                [
+                                    (
+                                        "1 · Bắt đầu host",
+                                        "Cloudflare Quick Tunnel miễn phí, không cần tài khoản. Nếu chưa có cloudflared, app tải bản chính thức một lần.",
+                                    ),
+                                    (
+                                        "2 · Quét QR trên điện thoại",
+                                        "Trang HTTPS tự bật camera điện thoại. Không cần cài APK hay chép tệp; giữ trang mở trong lúc chia sẻ.",
+                                    ),
+                                    (
+                                        "3 · Chọn tệp & quét mã QR",
+                                        "Bấm Chọn tệp để chia sẻ rồi phát mã QR như bình thường. Chỉ trang HTML được host; dữ liệu tệp truyền bằng ánh sáng.",
+                                    ),
+                                ]
+                            };
+                            ui.columns(3, |cols| {
+                                for (col, (title, body)) in cols.iter_mut().zip(steps) {
+                                    Frame::NONE
+                                        .fill(pal.card)
+                                        .corner_radius(10)
+                                        .inner_margin(Margin::same(12))
+                                        .show(col, |ui| {
+                                            ui.set_min_height(96.0);
+                                            ui.set_width(ui.available_width());
+                                            ui.label(
+                                                RichText::new(title)
+                                                    .font(semibold(15.0))
+                                                    .color(pal.text),
+                                            );
+                                            ui.add_space(3.0);
+                                            ui.label(RichText::new(body).size(12.0).color(pal.muted));
+                                        });
+                                }
+                            });
+                            ui.add_space(10.0);
+                            ui.label(
+                                RichText::new(credit_text())
+                                    .font(semibold(13.0))
+                                    .color(pal.accent),
+                            );
+                        },
+                    );
+                });
+            });
+        });
+
+        if let Some(u) = copy_url {
+            ctx.copy_text(u);
+            self.host_copied = true;
+        }
+        if let Some(u) = open_public {
+            let _ = open_url(&u);
+        }
+        if let Some(u) = open_local {
+            let _ = open_url(&u);
+        }
+        if start {
+            self.start_hosting();
+        }
+        if stop {
+            self.stop_hosting();
+        }
+        if pick {
+            self.pick_file();
         }
     }
 
@@ -913,8 +1756,15 @@ impl QrDropApp {
                     self.begin_countdown();
                 }
             }
-        } else if f11 {
-            self.toggle_maximize(ctx);
+        } else {
+            if self.show_host && esc {
+                self.show_host = false;
+                ctx.request_repaint();
+                return;
+            }
+            if f11 {
+                self.toggle_maximize(ctx);
+            }
         }
     }
 
@@ -1070,6 +1920,9 @@ impl QrDropApp {
         let pal = self.palette();
         let mut pick = false;
         let mut dismiss_error = false;
+        let mut open_host = false;
+        let host_active = self.host_status.is_active();
+        let host_running = matches!(self.host_status, HostStatus::Running { .. });
         let err = self.error.clone();
         let notice = self.notice.clone();
         let frame = Frame::NONE.fill(pal.bg).inner_margin(Margin::symmetric(20, 10));
@@ -1150,7 +2003,47 @@ impl QrDropApp {
                                 .size(12.5)
                                 .color(pal.muted),
                             );
-                            ui.add_space(14.0);
+                            ui.add_space(8.0);
+                            let host_label = if host_running {
+                                tr!(
+                                    lang,
+                                    "Trang nhận web · đang chạy (xem QR)",
+                                    "Web receiver · live (show QR)"
+                                )
+                            } else if host_active {
+                                tr!(
+                                    lang,
+                                    "Trang nhận web · đang mở…",
+                                    "Web receiver · starting…"
+                                )
+                            } else {
+                                tr!(
+                                    lang,
+                                    "Tự host trang nhận web (Cloudflare Tunnel)",
+                                    "Host web receiver (Cloudflare Tunnel)"
+                                )
+                            };
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(host_label)
+                                            .font(semibold(14.0))
+                                            .color(pal.accent),
+                                    )
+                                    .fill(pal.notice_bg)
+                                    .stroke(Stroke::new(1.0_f32, pal.accent))
+                                    .min_size(Vec2::new(0.0, 34.0)),
+                                )
+                                .on_hover_text(tr!(
+                                    lang,
+                                    "Mở trang nhận trên điện thoại bằng QR qua HTTPS, không cần cài APK",
+                                    "Open the receiver on a phone via an HTTPS QR, no APK install needed"
+                                ))
+                                .clicked()
+                            {
+                                open_host = true;
+                            }
+                            ui.add_space(12.0);
 
                             ui.columns(3, |cols| {
                                 let steps: [(&str, &str); 3] = if lang.is_en() {
@@ -1161,7 +2054,7 @@ impl QrDropApp {
                                         ),
                                         (
                                             "2 · Aim the camera",
-                                            "Open QRDrop Receiver on the phone — the APK starts the camera automatically; on the HTML page press Start camera.",
+                                            "Open QRDrop Receiver on the phone — the APK starts the camera automatically; on an HTML or hosted web receiver press Start camera.",
                                         ),
                                         (
                                             "3 · Scan all codes",
@@ -1176,7 +2069,7 @@ impl QrDropApp {
                                         ),
                                         (
                                             "2 · Hướng camera",
-                                            "Mở QRDrop Receiver trên điện thoại — APK tự bật camera; trang HTML thì bấm Bật camera.",
+                                            "Mở QRDrop Receiver trên điện thoại — APK tự bật camera; trang HTML hoặc trang web đã host thì bấm Bật camera.",
                                         ),
                                         (
                                             "3 · Quét tất cả mã",
@@ -1236,6 +2129,9 @@ impl QrDropApp {
         });
         if dismiss_error {
             self.error = None;
+        }
+        if open_host {
+            self.show_host = true;
         }
         if pick {
             self.pick_file();
@@ -2091,12 +2987,8 @@ impl eframe::App for QrDropApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_dropped(ctx);
         self.handle_keys(ctx);
-
-        if self.prepared.is_none() {
-            if let Some(m) = ctx.input(|i| i.viewport().maximized) {
-                self.maximized = m;
-            }
-        }
+        self.poll_host(ctx);
+        self.sync_window_state(ctx);
 
         if self.auto_maximize {
             self.auto_maximize_wait = self.auto_maximize_wait.saturating_add(1);
@@ -2111,16 +3003,12 @@ impl eframe::App for QrDropApp {
             }
         }
 
-        if self.maximized && self.maximize_retries > 0 {
+        if self.maximize_retries > 0 {
             match ctx.input(|i| i.viewport().maximized) {
-                Some(true) => self.maximize_retries = 0,
-                Some(false) => {
+                Some(actual) if actual == self.maximized => self.maximize_retries = 0,
+                _ => {
                     self.maximize_retries -= 1;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
-                    ctx.request_repaint_after(Duration::from_millis(60));
-                }
-                None => {
-                    self.maximize_retries -= 1;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(self.maximized));
                     ctx.request_repaint_after(Duration::from_millis(60));
                 }
             }
@@ -2157,6 +3045,16 @@ impl eframe::App for QrDropApp {
             }
         }
 
+        if self.prepared.is_none() && self.show_host {
+            self.host_top_bar(ctx);
+            if self.prepared.is_none() {
+                self.host_screen(ctx);
+            }
+            if self.prepared.is_none() {
+                return;
+            }
+        }
+
         if self.prepared.is_some() {
             self.share_top_bar(ctx);
             if self.prepared.is_none() {
@@ -2178,5 +3076,26 @@ impl eframe::App for QrDropApp {
             self.home_bottom_bar(ctx);
             self.welcome(ctx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_count_scales_with_window_size() {
+        assert_eq!(
+            auto_count_for_size(Vec2::new(1536.0, 793.0)),
+            QrCount::Four
+        );
+        assert_eq!(
+            auto_count_for_size(Vec2::new(1000.0, 640.0)),
+            QrCount::Two
+        );
+        assert_eq!(
+            auto_count_for_size(Vec2::new(680.0, 480.0)),
+            QrCount::One
+        );
     }
 }

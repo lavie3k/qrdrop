@@ -115,6 +115,40 @@ pub fn encode_qr(data: &[u8], version: u8) -> Result<QrCode, String> {
     .map_err(|e| format!("dữ liệu không vừa mã QR v{version}: {e:?}"))
 }
 
+/// Render a standalone QR code (auto version, ECC Medium, 4-module quiet zone) for a URL such
+/// as the hosted receiver page. `scale` is output pixels per module; 8 gives a crisp ~330 px
+/// image that egui displays with nearest-neighbour sampling.
+pub fn url_qr_color_image(text: &str, scale: usize) -> Result<egui::ColorImage, String> {
+    let qr = QrCode::encode_text(text, QrCodeEcc::Medium)
+        .map_err(|e| format!("URL không vừa mã QR: {e:?}"))?;
+    let n = qr.size() as usize;
+    let border = 4usize;
+    let scale = scale.max(1);
+    let total = (n + 2 * border) * scale;
+    let mut pixels = vec![255u8; total * total * 4];
+    for y in 0..n {
+        for x in 0..n {
+            if qr.get_module(x as i32, y as i32) {
+                let px0 = (x + border) * scale;
+                let py0 = (y + border) * scale;
+                for dy in 0..scale {
+                    let row = (py0 + dy) * total;
+                    for dx in 0..scale {
+                        let p = 4 * (row + px0 + dx);
+                        pixels[p] = 0;
+                        pixels[p + 1] = 0;
+                        pixels[p + 2] = 0;
+                    }
+                }
+            }
+        }
+    }
+    Ok(egui::ColorImage::from_rgba_unmultiplied(
+        [total, total],
+        &pixels,
+    ))
+}
+
 /// Composite RGBA image of all QR tiles at 1 pixel per module (including quiet zones).
 pub struct QrGrid {
     pub cols: usize,
@@ -302,6 +336,21 @@ mod tests {
             let qr = encode_qr(&code, ver).unwrap();
             assert_eq!(qr.size() as usize, 17 + 4 * ver as usize);
         }
+    }
+
+    #[test]
+    fn hosted_url_qr_roundtrip() {
+        let url = "https://brave-lion-seven.trycloudflare.com";
+        let img = url_qr_color_image(url, 4).unwrap();
+        let [w, h] = img.size;
+        let mut prepared = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| {
+            img.pixels[y * w + x].r()
+        });
+        let grids = prepared.detect_grids();
+        assert_eq!(grids.len(), 1);
+        let mut out = Vec::new();
+        grids[0].decode_to(&mut out).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), url);
     }
 
     #[test]

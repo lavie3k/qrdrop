@@ -250,6 +250,22 @@ pub fn ensure_receiver(html: &[u8]) -> Option<PathBuf> {
     None
 }
 
+/// Open an HTTP(S) URL in the system default browser.
+pub fn open_url(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let result = Command::new("cmd")
+        .arg("/C")
+        .arg("start")
+        .arg("")
+        .arg(url)
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = Command::new("xdg-open").arg(url).spawn();
+    result.map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// Open the offline receiver page in the system default browser (for a laptop webcam test).
 pub fn open_in_browser(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]

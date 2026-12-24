@@ -15,8 +15,8 @@ fn main() -> eframe::Result {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title(WINDOW_TITLE)
             .with_icon(Arc::new(app_icon()))
-            .with_inner_size([1000.0, 560.0])
-            .with_min_inner_size([820.0, 520.0])
+            .with_inner_size([1000.0, 640.0])
+            .with_min_inner_size([820.0, 580.0])
             .with_app_id("qrdrop"),
         vsync: true,
         ..Default::default()

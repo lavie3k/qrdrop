@@ -2188,7 +2188,7 @@ checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "qrdrop-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -2203,13 +2203,14 @@ dependencies = [
 
 [[package]]
 name = "qrdrop-sender"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "getrandom 0.4.4",
  "png 0.17.16",
  "qrcodegen",
  "qrdrop-core",
+ "raw-window-handle",
  "rfd",
  "rqrr",
 ]

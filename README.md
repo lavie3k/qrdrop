@@ -2,13 +2,14 @@
 
 **Tiếng Việt** · [English](README.en.md)
 
-**Phiên bản:** [v0.1.0](https://github.com/lavie3k/qrdrop/releases/tag/v0.1.0) · **Ghi chú phát hành:** [RELEASE.md](RELEASE.md)
+**Phiên bản:** [v0.2.0](https://github.com/lavie3k/qrdrop/releases/tag/v0.2.0) · **Ghi chú phát hành:** [RELEASE.md](RELEASE.md)
 
 Chọn tệp trên máy tính → ứng dụng phát lưới mã QR động → điện thoại hướng camera vào màn hình → nhận lại **đúng tệp, đúng tên gốc**; không cần Internet, Wi-Fi, Bluetooth hay cáp. Ghi công **secviva.com**.
 
 - **Sender**: ứng dụng desktop Windows viết bằng Rust + egui (`crates/qrdrop-sender`), đóng gói sẵn `dist/QRDrop.exe`.
 - **Receiver Android**: APK `dist/qrdrop-receiver.apk` (CameraX + zxing-cpp, không có quyền `INTERNET`), dựa trên receiver native của qbeam v0.2.1 (Apache-2.0), đã Việt hóa, lưu vào `Downloads/QRDrop`, có **icon launcher QRDrop** mới.
 - **Receiver HTML**: `dist/qrdrop-receiver.html` — một tệp HTML offline, nhúng zxing-wasm + codec qbeam v3; footer pill `secviva.com` căn giữa, có padding an toàn cho màn hình điện thoại.
+- **Web receiver tự host (mới)**: app mở server cục bộ chỉ phục vụ trang nhận, rồi tạo **Cloudflare Quick Tunnel** HTTPS miễn phí (không cần tài khoản) và hiển thị **mã QR của URL HTTPS** để điện thoại quét mở trang nhận — không cần cài APK. Tệp **không đi qua Cloudflare**; dữ liệu vẫn truyền bằng chuỗi QR màn hình → camera.
 - **Protocol**: tương thích **qbeam protocol v3** (magic `0xB3 0x71`, fountain code phân đoạn GF(2), CRC-32 mỗi khung, SHA-256 toàn tệp, gzip tùy chọn). Sender Rust dùng được với receiver qbeam v0.2.1 gốc.
 
 ## Hình ảnh minh hoạ
@@ -22,6 +23,10 @@ Chọn tệp trên máy tính → ứng dụng phát lưới mã QR động → 
 | Đang phát — đủ 100% dữ liệu gốc | Màn hình kết quả |
 | --- | --- |
 | [![Đang phát 100%](docs/screenshots/streaming-100.png)](docs/screenshots/streaming-100.png) | [![Màn hình kết quả](docs/screenshots/result.png)](docs/screenshots/result.png) |
+
+| Web receiver — giới thiệu & Cloudflare Tunnel | Web receiver — đang chạy, hiện QR URL HTTPS |
+| --- | --- |
+| [![Web receiver — giới thiệu](docs/screenshots/host-web-start.png)](docs/screenshots/host-web-start.png) | [![Web receiver — đang chạy](docs/screenshots/host-web.png)](docs/screenshots/host-web.png) |
 
 <p align="center">
   <img src="docs/screenshots/html-receiver-mobile.png" alt="Trang nhận HTML trên khung điện thoại 390px" width="320">
@@ -47,6 +52,12 @@ Chọn tệp trên máy tính → ứng dụng phát lưới mã QR động → 
    - Bấm **Kết thúc** → màn hình **kết quả**: tên tệp, kích thước gốc → kích thước truyền, nén hay không, số symbol đã phát (khối nguồn + mã bù), số mã QR mỗi khung, px/module, thời gian phát thực tế; các nút **Về màn hình chính**, **Phát lại từ đầu**, **Tiếp tục phát bù**.
    - `Space`: tạm dừng / tiếp tục. `F11`: phóng to / thu nhỏ. `Esc`: quay lại Home.
 4. **Trên điện thoại**: mở **QRDrop Receiver** (APK tự bật camera sau khi cấp quyền) hoặc trang nhận HTML rồi bấm **Bật camera**. Khi đủ mã, điện thoại kiểm tra SHA-256, lưu đúng tên gốc và báo `Đã lưu …`. Nếu camera bắt ít mã, giảm số mã QR (ví dụ 4 → 2) hoặc giảm fps trong màn hình chuẩn bị.
+5. **Tự host trang nhận qua web (Cloudflare Tunnel)** — không cần cài APK:
+   - Từ Home bấm **Tự host trang nhận web (Cloudflare Tunnel)**. App mở server cục bộ chỉ phục vụ trang nhận HTML, tìm `cloudflared` (biến `QRDROP_CLOUDFLARED`, cạnh exe, cache `%LOCALAPPDATA%\QRDrop\bin\cloudflared.exe`, hoặc `PATH`) và nếu chưa có sẽ tải bản chính thức từ GitHub Cloudflare một lần (~55 MB, không cần quyền admin) rồi chạy `cloudflared tunnel --url http://127.0.0.1:<port>`.
+   - Khi Cloudflare cấp URL dạng `https://<tên>.trycloudflare.com`, màn hình **Web Receiver** hiển thị **mã QR lớn của URL HTTPS**, nút **Sao chép URL / Mở trên máy tính / Dừng host** và **Chọn tệp để chia sẻ**.
+   - Quét mã QR đó trên điện thoại để mở trang nhận HTTPS (camera điện thoại yêu cầu HTTPS), cấp quyền camera, rồi quay lại app bấm **Chọn tệp để chia sẻ** (hoặc về Home chọn tệp). Host vẫn chạy nền khi chuyển sang màn hình chuẩn bị/phát QR và chỉ dừng khi bấm **Dừng host** hoặc đóng app.
+   - **Tệp không đi qua Cloudflare hay server**: chỉ trang HTML tĩnh được host; dữ liệu tệp vẫn chỉ truyền bằng chuỗi QR từ màn hình sang camera.
+   - URL Quick Tunnel mới có thể cần **10–20 giây** để DNS/HTTPS sẵn sàng; nếu điện thoại báo không tìm thấy trang, đợi vài giây rồi quét lại. Nếu Cloudflare Tunnel lỗi (mất mạng, bị chặn), app hiển thị lỗi và vẫn giữ URL local `http://127.0.0.1:<port>` để thử trên máy tính.
 
 ### Về “thông báo kết quả” và giới hạn một chiều
 
@@ -78,7 +89,16 @@ Tất cả mã dùng QR phiên bản 30, ECC L, mask cố định 2, byte mode, 
 - Hai theme **Tối** (mặc định) và **Sáng**, đổi bằng nút `Tối` / `Sáng` ở thanh trên màn hình Home; toàn bộ panel, thẻ, nút, thanh tiến trình, màn hình kết quả đổi màu theo. Khung QR luôn nền trắng/mã đen để camera quét tốt.
 - Hai ngôn ngữ **Tiếng Việt** (mặc định) và **English**, đổi bằng combobox cạnh nút giao diện; chuỗi động (tiến trình, kết quả, thông báo lỗi, hộp thoại chọn tệp) đều theo ngôn ngữ hiện tại; tiêu đề cửa sổ đổi theo.
 - Tùy chọn này áp dụng cho **ứng dụng gửi trên máy tính**. Receiver Android/HTML hiện giữ giao diện tối và tiếng Việt.
-- Có thể đặt sẵn khi khởi chạy (dùng cho kiểm thử tự động): `QRDROP_LANG=en|vi`, `QRDROP_THEME=light|dark`, `QRDROP_COUNT=1|2|4|6`, `QRDROP_FPS=10..30`, `QRDROP_COUNTDOWN=0..30`.
+- Có thể đặt sẵn khi khởi chạy (dùng cho kiểm thử tự động): `QRDROP_LANG=en|vi`, `QRDROP_THEME=light|dark`, `QRDROP_COUNT=1|2|4|6`, `QRDROP_FPS=10..30`, `QRDROP_COUNTDOWN=0..30`, `QRDROP_OPEN_HOST=1` (mở sẵn màn hình Web Receiver), `QRDROP_AUTOHOST=1` (tự bắt đầu host khi khởi chạy), `QRDROP_CLOUDFLARED=<đường-dẫn>` (dùng bản cloudflared chỉ định).
+
+## Cửa sổ, hộp thoại chọn tệp và tự động phóng to/thu nhỏ
+
+- **Hộp thoại chọn tệp luôn nằm trên app**: `rfd::FileDialog` được gắn cửa sổ cha là HWND của QRDrop (`set_parent` với `raw-window-handle`), nên hộp thoại **Chọn tệp** và **Lưu trang nhận…** mở modal ngay trên cửa sổ app, kể cả khi app đang maximized hoặc topmost; không còn bị chìm phía sau. Đã kiểm tra thực tế: hộp thoại `#32770` có `owner = HWND QRDrop`, là foreground window và hiển thị đè lên app.
+- **Tự động phóng to / thu nhỏ theo cửa sổ người dùng**:
+  - App theo dõi trạng thái thật từ Windows (bấm nút maximize/restore trên thanh tiêu đề, kéo giãn hoặc thu nhỏ cửa sổ), không chỉ nút trong app; nhãn **Phóng to/Thu nhỏ (F11)** luôn khớp trạng thái thật.
+  - Chọn tệp → app tự phóng to. Bấm **< Quay lại** hoặc `Esc` → app tự trở về đúng trạng thái Home trước đó (nếu Home đang maximized thì giữ maximized; nếu Home ở kích thước thường thì thu nhỏ lại).
+  - Trong lúc đếm ngược (chưa bắt đầu phát) và nếu bạn chưa tự chọn số mã QR: kéo lớn/maximized → tự dùng **4 mã (2×2)**; cửa sổ thường → **2 mã (2×1)**; cửa sổ rất nhỏ → **1 mã (1×1)**. Đổi kích thước qua lại giữa lúc đếm ngược tự tăng/giảm số mã mà **không reset đếm ngược**. Đã chọn tay hoặc đặt `QRDROP_COUNT` thì giữ nguyên lựa chọn.
+  - Màn hình phát QR tự co giãn lấp đầy khung; các màn hình khác tự cuộn khi cửa sổ nhỏ lại.
 
 ## Icon
 
@@ -89,33 +109,37 @@ Tất cả mã dùng QR phiên bản 30, ECC L, mask cố định 2, byte mode, 
 
 ```bash
 cargo test -p qrdrop-core                 # 4 unit + 10 vector tests
-cargo test -p qrdrop-sender --lib         # 5 tests: layouts, QR roundtrip 1/2/4/6 mã, util
+cargo test -p qrdrop-sender --lib         # 10 tests: layouts, QR roundtrip 1/2/4/6 mã, URL QR, host, util, auto count
 cargo run --release -p qrdrop-core --example e2e   # bảng benchmark ở trên
 cargo run -p qrdrop-sender --example export_frames -- tools/e2e/out
 cd tools/e2e && npm install && cd ../.. && node tools/e2e/run.mjs   # cần Microsoft Edge
+cargo run -p qrdrop-sender --example host_smoke     # cần Internet + curl (tự tải cloudflared lần đầu)
 ```
 
 Kết quả sau thay đổi cuối cùng:
 
 - `qrdrop-core`: **4 + 10 test pass** (vector qbeam v3, CRC, layout, fountain, reject, mất gói/đảo thứ tự, đa đoạn, 1 MB).
-- `qrdrop-sender --lib`: **5 test pass** — trong đó round-trip QR qua rqrr giải từng tile ở 3 px/module cho **cả 4 cấu hình 1/2/4/6 mã** với dữ liệu nhị phân không nén.
+- `qrdrop-sender --lib`: **10 test pass** — round-trip QR qua rqrr cho **cả 4 cấu hình 1/2/4/6 mã**; QR URL Cloudflare giải được bằng rqrr; test local HTTP server (`/`, `/healthz`, 404, 204 favicon, 405 POST); parser URL `*.trycloudflare.com`; bảng chọn số mã theo kích thước cửa sổ.
+- **Web receiver + Cloudflare Tunnel thật**: `host_smoke` tự tải `cloudflared` chính thức (56.006.800 B) từ GitHub Cloudflare, tạo Quick Tunnel HTTPS trong ~6,7 giây, và `curl` qua URL công khai nhận đúng **1.346.966 byte** trang nhận HTML (`QRDrop Receiver`, `qbeamReceiver`, footer `secviva.com`). DNS nội bộ trong môi trường build cache NXDOMAIN ban đầu nên smoke test dùng DNS-over-HTTPS cho lượt sau; điện thoại có DNS bình thường sẽ truy cập được sau vài giây lan truyền.
 - Browser e2e: **PASS** — 20 khung PNG do Rust render (mặc định **2×2, v30, T=1710**, 48 KiB, K=29) → `qrdrop-receiver.html` (zxing-wasm + codec JS) → nhận đúng **49.152 byte**, đúng tên `Báo cáo cuối năm (bản thử).bin`, SHA-256 khớp; **0,64 giây** (thời gian nhận) trong **1,51 giây** tổng thử nghiệm. Ảnh: `tools/e2e/e2e-result.png`.
 - Core benchmark: 5 MB / 10 MB ngẫu nhiên cho cả 1/2/4/6 mã + 10 MB văn bản gzip; mọi trường hợp SHA-256 và tên tệp khớp (`tools/e2e/core-benchmark.txt`).
 - Giao diện thật (chụp màn hình 1920×1080 @125%, DPI-aware; bản sao trong `docs/screenshots/` được nhúng trong mục Hình ảnh minh hoạ):
-  - `tools/e2e/gui-secviva-home.png` — Home tiếng Việt, theme Tối, có chọn ngôn ngữ/giao diện và dòng ghi công `secviva.com` trên thanh trạng thái + chân trang.
-  - `tools/e2e/gui-secviva-light-home.png` — Home theme Sáng.
-  - `tools/e2e/gui-secviva-prep.png` — màn hình chuẩn bị tiếng Việt, đếm ngược 7 (của 8 giây), tùy chỉnh 4 mã / 30 fps / 8 giây, giải thích “Quét mã nào? Cả 4 mã!”, chân trang `secviva.com`.
-  - `tools/e2e/gui-secviva-complete.png` — đang phát 4 mã ở 100%, banner `Đã phát xong 100% dữ liệu gốc` và nút **Kết thúc**.
-  - `tools/e2e/gui-secviva-result.png` — màn hình kết quả sau khi bấm **Kết thúc**, có dòng `secviva.com` phía dưới các nút.
-  - `tools/e2e/html-credit.png` — trang nhận HTML ở khung điện thoại 390px: không tràn ngang (`scrollWidth = clientWidth = 390`), pill `secviva.com` căn giữa ở chân trang.
-  - Đã kiểm tra nút **< Quay lại** và `Esc`: cửa sổ thu nhỏ từ 1920×991 về 1250×700 và trở về Home; đã kiểm tra nút **Kết thúc** hiện sau khi đạt 100% và mở màn hình kết quả.
+  - `docs/screenshots/home-dark.png` / `home-light.png` — Home tiếng Việt theme Tối/Sáng, có nút **Tự host trang nhận web (Cloudflare Tunnel)** và ghi công `secviva.com`.
+  - `docs/screenshots/prepare.png` — màn hình chuẩn bị tiếng Việt, đếm ngược, tùy chỉnh số mã/fps/đếm ngược, giải thích “Quét mã nào? Cả 4 mã!”.
+  - `docs/screenshots/streaming-100.png` — đang phát 4 mã ở 100%, banner `Đã phát xong 100% dữ liệu gốc` và nút **Kết thúc**.
+  - `docs/screenshots/result.png` — màn hình kết quả sau khi bấm **Kết thúc**, có dòng `secviva.com`.
+  - `docs/screenshots/host-web-start.png` — màn hình Web Receiver lúc chưa host, hiển thị cloudflared đã tìm thấy và nút **Bắt đầu host (Cloudflare Tunnel)**.
+  - `docs/screenshots/host-web.png` — Web Receiver đang chạy: QR URL HTTPS `*.trycloudflare.com`, nút **Chọn tệp để chia sẻ / Sao chép URL / Mở trên máy tính / Dừng host**, ghi chú DNS 10–20 giây.
+  - `docs/screenshots/html-receiver-mobile.png` — trang nhận HTML ở khung điện thoại 390px, pill `secviva.com`.
+  - **Hộp thoại chọn tệp**: hộp thoại `#32770` mở với `owner = HWND QRDrop`, là foreground window và chụp ảnh cho thấy nằm đè lên app (`tools/e2e/dialog-test.png`).
+  - **Tự động phóng to/thu nhỏ**: đang đếm ngược ở cửa sổ maximized 1920×991 → **4 mã (2×2)**; người dùng restore về 1250×800 → tự chuyển **2 mã (2×1)**; maximize lại → tự về **4 mã (2×2)**, đồng hồ đếm ngược tiếp tục không reset (`tools/e2e/prep-max.png`, `prep-restored.png`, `prep-max2.png`).
 - APK: build lại `./gradlew :app:assembleFossRelease` thành công (R8 + lint vital); `aapt2 dump resources` xác nhận icon QRDrop; `aapt2 dump badging` label `QRDrop Receiver`, chỉ quyền `CAMERA` (+ quyền nội bộ AndroidX), **không có `INTERNET`/`ACCESS_NETWORK_STATE`**; chuỗi `secviva.com` có trong `classes.dex`; chưa cài trên điện thoại thật (không có thiết bị/emulator trong môi trường build). Giao diện Compose thêm pill `secviva.com` căn giữa ở chân trang (cả màn hình xin quyền camera lẫn màn hình nhận chính).
 
-### Bản dựng sẵn (`dist/`)
+### Bản dựng sẵn (`dist/`, v0.2.0)
 
 | Tệp | Kích thước | SHA-256 |
 | --- | ---: | --- |
-| `QRDrop.exe` (credit `secviva.com`, nhúng HTML mới) | 6.029.824 B | `5831ab5c2ae9e27d4e11e393ee1d173fbb87a3e4390ecd7c1422441a20ac97bc` |
+| `QRDrop.exe` (v0.2.0: web host, dialog parent, auto window, `secviva.com`) | 6.151.680 B | `dddfa6f0661abc153588457cb7fd966ea5033ebc7cf0461af26c473854589d1e` |
 | `qrdrop-receiver.apk` (icon + credit `secviva.com`) | 10.394.939 B | `88511b0179d0e5dc0baa44fdeb83473c75e0cbcde9a39d5c5492d0a632e5e023` |
 | `qrdrop-receiver.html` (footer `secviva.com`) | 1.346.966 B | `37a73ff355e0113b304e2603270afddef63756e2a14377b89bef9ef7929253c3` |
 
@@ -128,11 +152,13 @@ qrdrop/
 ├─ crates/qrdrop-core/       # protocol v3: frame, container, fountain segmented, gzip, SHA-256
 │  ├─ examples/e2e.rs        # benchmark 5 MB / 10 MB cho 1/2/4/6 mã
 │  └─ tests/                 # vector qbeam v3 + test mất gói/đa đoạn
-├─ crates/qrdrop-sender/     # GUI egui/eframe: Home, chuẩn bị, phát QR, tiến trình, kết quả
+├─ crates/qrdrop-sender/     # GUI egui/eframe: Home, chuẩn bị, phát QR, tiến trình, kết quả, web host
+│  ├─ src/host.rs            # local HTTP server + Cloudflare Quick Tunnel + auto-download cloudflared
 │  ├─ assets/                # font Be Vietnam Pro, qrdrop-receiver.html nhúng
-│  └─ examples/export_frames.rs
+│  └─ examples/              # export_frames.rs, host_smoke.rs (kiểm tra tunnel thật)
 ├─ receiver/                 # nguồn trang nhận HTML (từ qbeam, Việt hóa) + build.py
 ├─ android/                  # nguồn APK receiver (đổi tên/UI, icon mới) + README build
+├─ docs/screenshots/         # ảnh minh hoạ dùng chung cho README Việt/English
 ├─ tools/e2e/                # harness Playwright/Edge + ảnh chụp + benchmark
 ├─ dist/                     # bản dựng sẵn + README + giấy phép + SHA256SUMS
 ├─ LICENSE (MIT)             # mã QRDrop viết mới
@@ -159,6 +185,8 @@ RUSTFLAGS="-C target-feature=+crt-static" cargo +stable-x86_64-pc-windows-gnu bu
 
 Trang nhận HTML: sửa trong `receiver/` rồi chạy `python receiver/build.py` (từ thư mục gốc). Script ghi ra `dist/qrdrop-receiver.html` **và** đồng bộ `crates/qrdrop-sender/assets/qrdrop-receiver.html`; sau đó build lại sender vì HTML được nhúng bằng `include_bytes!` vào exe và tự trích ra cạnh exe lần đầu chạy. APK: xem `android/README.md` (JDK 17 + Android SDK 36; `./gradlew :app:assembleFossRelease`).
 
+Cloudflared **không được đóng gói kèm** (để repo/exe gọn và không kèm binary bên thứ ba): khi bấm host lần đầu, app tải bản chính thức `cloudflared-windows-amd64.exe` từ GitHub Cloudflare vào `%LOCALAPPDATA%\QRDrop\bin\cloudflared.exe` bằng `curl` (có fallback PowerShell trên Windows), hoặc dùng bản bạn chỉ định qua `QRDROP_CLOUDFLARED`, đặt cạnh `QRDrop.exe`, hoặc trong `PATH`. Muốn kiểm tra nhanh backend hosting mà không mở UI: `cargo run -p qrdrop-sender --example host_smoke` (in URL công khai, tải trang qua `curl` và kiểm tra nội dung).
+
 ## Giới hạn và lưu ý
 
 - **Không mã hóa/xác thực**: ai quay được màn hình đều đọc được tệp. Không dùng cho dữ liệu nhạy cảm.
@@ -169,6 +197,8 @@ Trang nhận HTML: sửa trong `receiver/` rồi chạy `python receiver/build.p
 - Tệp tên Unicode được giữ nguyên; receiver loại bỏ đường dẫn, ký tự điều khiển và tên `.`/`..`.
 - iPhone/iPad chưa có app native; trang HTML có thể bị Safari/Chrome Android chặn camera từ `file://` — khi đó dùng APK Android.
 - APK ký bằng khóa debug Android (bản nội bộ). Muốn phát hành cần ký release riêng (`QBEAM_KEYSTORE`, xem `android/README.md`).
+- **Web receiver / Cloudflare Quick Tunnel** cần **Internet** để mở trang nhận trên điện thoại (dữ liệu tệp vẫn không đi qua mạng). Quick Tunnel miễn phí không có tài khoản, **không đảm bảo uptime**, URL ngẫu nhiên thay đổi mỗi lần host và chịu Điều khoản dịch vụ Cloudflare; dùng cho tiện lợi/thử nghiệm, production nên dùng named tunnel hoặc tự host ổn định. Một số DNS nội bộ có thể cache NXDOMAIN cho hostname mới vài giây–vài chục giây; nếu điện thoại báo không tìm thấy trang hãy đợi và thử lại (hoặc dùng DNS/mạng khác). Server cục bộ chỉ phục vụ trang HTML tĩnh (`/`, `/qrdrop-receiver.html`, `/healthz`), không có endpoint upload và không phục vụ dữ liệu tệp.
+- **Hộp thoại chọn tệp**: bản Windows dùng hộp thoại native qua `rfd`, gắn owner HWND của app; nếu chạy dưới môi trường không có cửa sổ (test headless) thì trả về không có tệp. Khi đóng app, tiến trình `cloudflared` con được dừng cùng.
 - Kích thước tối đa theo protocol 256 MB; 5–10 MB là vùng thiết kế chính.
 
 ## Hashtag & topics
@@ -186,5 +216,6 @@ Repository topics: https://github.com/lavie3k/qrdrop/topics — gồm `qr-code`,
 | [RaptorQR](https://github.com/infrost/RaptorQR), [AirFerry](https://github.com/UR-SillyB/AirFerry) | RaptorQ/RFC 6330, throughput cao; AirFerry có core Rust phức tạp và license hạn chế nên chỉ tham khảo, không dùng mã. |
 | [Decimen](https://github.com/tongatron/decimen-optical-transfer) | Fountain LT + zxing-wasm, giới hạn 2 MB, AGPL; tham khảo. |
 | [QRFerry](https://github.com/deedy/qr-data-transfer) | JS + RaptorQ/WASM; tham khảo cách đóng gói container. |
+| [Cloudflare Quick Tunnel / cloudflared](https://github.com/cloudflare/cloudflared) (Apache-2.0) | Dùng làm nhà cung cấp HTTPS miễn phí cho trang nhận HTML tự host (không cần tài khoản); app tự tải binary chính thức khi cần, **không đóng gói** trong repo/exe. |
 
 QRDrop chọn qbeam v3 vì có đặc tả bit-level, test vector đa ngôn ngữ, receiver tối ưu camera và đã chứng minh đạt 5–10 MB. Toàn bộ phần Rust (codec, container, fountain decoder, GUI, QR renderer, tiến trình/kết quả, i18n, theme, icon) là mã mới của QRDrop.

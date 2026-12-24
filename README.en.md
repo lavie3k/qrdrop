@@ -2,13 +2,14 @@
 
 [Tiếng Việt](README.md) | **English**
 
-**Version:** [v0.1.0](https://github.com/lavie3k/qrdrop/releases/tag/v0.1.0) · **Release notes:** [RELEASE.md](RELEASE.md)
+**Version:** [v0.2.0](https://github.com/lavie3k/qrdrop/releases/tag/v0.2.0) · **Release notes:** [RELEASE.md](RELEASE.md)
 
 Pick a file on your computer → the app streams an animated grid of QR codes → point a phone camera at the screen → the phone reconstructs the **exact file, with its original filename**; no Internet, Wi-Fi, Bluetooth or cable required. Built by **secviva.com**.
 
 - **Sender**: native Windows desktop app written in Rust + egui (`crates/qrdrop-sender`), shipped as `dist/QRDrop.exe`.
 - **Android receiver**: `dist/qrdrop-receiver.apk` (CameraX + zxing-cpp, **no `INTERNET` permission**), based on the native qbeam v0.2.1 receiver (Apache-2.0), localized to Vietnamese, saves to `Downloads/QRDrop`, and ships with a new **QRDrop launcher icon**.
 - **HTML receiver**: `dist/qrdrop-receiver.html` — a single offline HTML file embedding zxing-wasm and the qbeam v3 codec, with a centered `secviva.com` footer pill and phone safe-area padding.
+- **Self-hosted web receiver (new)**: the app serves the receiver page on a loopback server, exposes it over a free **Cloudflare Quick Tunnel** HTTPS URL (no account needed), and shows a **QR code for that HTTPS URL** so a phone can open the receiver without installing the APK. File data **never goes through Cloudflare**; it still travels only via the QR screen → camera stream.
 - **Protocol**: compatible with **qbeam protocol v3** (magic `0xB3 0x71`, segmented GF(2) fountain code, per-frame CRC-32, whole-file SHA-256, optional gzip). The Rust sender also works with the stock qbeam v0.2.1 receiver.
 
 ## Screenshots
@@ -22,6 +23,10 @@ Pick a file on your computer → the app streams an animated grid of QR codes �
 | Streaming — 100% of source data sent | Result screen |
 | --- | --- |
 | [![Streaming at 100%](docs/screenshots/streaming-100.png)](docs/screenshots/streaming-100.png) | [![Result screen](docs/screenshots/result.png)](docs/screenshots/result.png) |
+
+| Web receiver — intro & Cloudflare Tunnel | Web receiver — live, showing the HTTPS URL QR |
+| --- | --- |
+| [![Web receiver — intro](docs/screenshots/host-web-start.png)](docs/screenshots/host-web-start.png) | [![Web receiver — live](docs/screenshots/host-web.png)](docs/screenshots/host-web.png) |
 
 <p align="center">
   <img src="docs/screenshots/html-receiver-mobile.png" alt="Offline HTML receiver on a 390px mobile viewport" width="320">
@@ -47,6 +52,12 @@ Pick a file on your computer → the app streams an animated grid of QR codes �
    - Press **Finish** → **Result screen**: filename, original → transmitted size, whether compression was used, symbols sent (source + repair), QR codes per frame, px/module, actual playback time; buttons **Back to home**, **Replay from start**, **Send more repair codes**.
    - `Space`: pause / resume. `F11`: maximize / restore. `Esc`: back to Home.
 4. **On the phone**: open **QRDrop Receiver** (the APK starts the camera automatically once permission is granted) or the HTML receiver and press **Start camera**. Once enough symbols arrive, the phone verifies SHA-256, saves the file with its original name, and reports `Đã lưu …` (saved). If the camera catches too few codes, reduce the QR count (for example 4 → 2) or lower fps in the Preparation screen.
+5. **Self-host the receiver as a website (Cloudflare Tunnel)** — no APK install needed:
+   - From Home press **Host web receiver (Cloudflare Tunnel)**. The app serves the embedded receiver HTML on a loopback server, looks for `cloudflared` (`QRDROP_CLOUDFLARED`, beside the exe, cached at `%LOCALAPPDATA%\QRDrop\bin\cloudflared.exe`, or `PATH`), and if missing downloads the official Cloudflare release once (~55 MB, no admin rights) and runs `cloudflared tunnel --url http://127.0.0.1:<port>`.
+   - Once Cloudflare issues an `https://<name>.trycloudflare.com` URL, the **Web Receiver** screen shows a **large QR code for the HTTPS URL**, plus **Copy URL / Open on this PC / Stop hosting** and **Choose file to share** buttons.
+   - Scan that QR with the phone to open the HTTPS receiver page (phones require HTTPS for camera access), allow the camera, then come back and press **Choose file to share** (or pick a file from Home). Hosting keeps running in the background while you prepare and stream QR frames; it stops only when you press **Stop hosting** or close the app.
+   - **File data never goes through Cloudflare or the server**: only the static receiver HTML is hosted; file bytes still travel exclusively via the QR stream from screen to camera.
+   - A fresh Quick Tunnel URL can take **10–20 seconds** for DNS/HTTPS to become reachable; if the phone reports the site cannot be found, wait a few seconds and scan again. If Cloudflare Tunnel fails (offline/blocked), the app shows the error and keeps the local `http://127.0.0.1:<port>` URL for testing on this PC.
 
 ### About the completion notification and the one-way limitation
 
@@ -78,7 +89,16 @@ All QR codes use version 30, ECC L, fixed mask 2, byte mode, 4-module quiet zone
 - Two themes, **Dark** (default) and **Light**, toggled from the `Dark` / `Light` buttons on the Home top bar; cards, panels, buttons, progress bar and result screen all follow the theme. QR panels always stay white with black modules for reliable camera scanning.
 - Two languages, **Tiếng Việt** (default) and **English**, selected from the dropdown next to the theme buttons; dynamic strings (progress, result, errors, file dialog) and the window title follow the current language.
 - These options apply to the **desktop sender**. The Android and HTML receivers currently remain dark-themed and Vietnamese.
-- Launch-time overrides (used by automated UI tests): `QRDROP_LANG=en|vi`, `QRDROP_THEME=light|dark`, `QRDROP_COUNT=1|2|4|6`, `QRDROP_FPS=10..30`, `QRDROP_COUNTDOWN=0..30`.
+- Launch-time overrides (used by automated UI tests): `QRDROP_LANG=en|vi`, `QRDROP_THEME=light|dark`, `QRDROP_COUNT=1|2|4|6`, `QRDROP_FPS=10..30`, `QRDROP_COUNTDOWN=0..30`, `QRDROP_OPEN_HOST=1` (open on the Web Receiver screen), `QRDROP_AUTOHOST=1` (start hosting automatically), `QRDROP_CLOUDFLARED=<path>` (use a specific cloudflared binary).
+
+## Window, file picker and automatic maximize/minimize
+
+- **File picker always above the app**: `rfd::FileDialog` is parented to the QRDrop HWND (`set_parent` via `raw-window-handle`), so **Choose file** and **Save receiver page…** open as modal dialogs directly above the app window even when it is maximized or topmost — they no longer open behind it. Verified on Windows: the `#32770` dialog has `owner = HWND QRDrop`, becomes the foreground window and visibly overlays the app.
+- **Automatic maximize / restore / resize**:
+  - The app follows the real Windows window state (title-bar maximize/restore, dragging/resizing, minimize), not just its own buttons, so the **Maximize/Restore (F11)** label always matches reality.
+  - Picking a file auto-maximizes the window. **< Back** or `Esc` restores the exact previous Home state (stays maximized if Home was maximized; restores to the normal size if Home was normal).
+  - While the countdown is running (before streaming starts) and you have not manually chosen a QR count: a large/maximized window automatically uses **4 codes (2×2)**; a normal window uses **2 codes (2×1)**; a very small window uses **1 code (1×1)**. Maximizing/restoring during the countdown switches the count automatically **without resetting the countdown**. Manual choice or `QRDROP_COUNT` is always preserved.
+  - The QR streaming view scales to fill the available area; other screens scroll when the window shrinks.
 
 ## Icons
 
@@ -89,33 +109,37 @@ All QR codes use version 30, ECC L, fixed mask 2, byte mode, 4-module quiet zone
 
 ```bash
 cargo test -p qrdrop-core                 # 4 unit + 10 vector tests
-cargo test -p qrdrop-sender --lib         # 5 tests: layouts, QR roundtrip 1/2/4/6 codes, util
+cargo test -p qrdrop-sender --lib         # 10 tests: layouts, QR roundtrip 1/2/4/6 codes, URL QR, host, util, auto count
 cargo run --release -p qrdrop-core --example e2e   # benchmark table above
 cargo run -p qrdrop-sender --example export_frames -- tools/e2e/out
 cd tools/e2e && npm install && cd ../.. && node tools/e2e/run.mjs   # requires Microsoft Edge
+cargo run -p qrdrop-sender --example host_smoke     # requires Internet + curl (downloads cloudflared on first run)
 ```
 
 Results after the latest changes:
 
 - `qrdrop-core`: **4 + 10 tests pass** (qbeam v3 vectors, CRC, layout, fountain, reject, loss/reordering, multi-segment, 1 MB).
-- `qrdrop-sender --lib`: **5 tests pass** — including QR roundtrip through rqrr decoding every tile at 3 px/module for **all four configurations 1/2/4/6 codes** with incompressible binary data.
+- `qrdrop-sender --lib`: **10 tests pass** — QR roundtrip through rqrr for **all four configurations 1/2/4/6 codes**; decoded URL QR; local HTTP server tests (`/`, `/healthz`, 404, 204 favicon, 405 POST); `*.trycloudflare.com` URL parser; QR-count-by-window-size table.
+- **Real web receiver + Cloudflare Tunnel**: `host_smoke` auto-downloaded the official `cloudflared` (56,006,800 B) from Cloudflare's GitHub releases, created a Quick Tunnel HTTPS URL in ~6.7 s, and `curl` over the public URL received the exact **1,346,966-byte** receiver HTML (`QRDrop Receiver`, `qbeamReceiver`, `secviva.com` footer). The build machine's local resolver initially cached NXDOMAIN, so the smoke test used DNS-over-HTTPS on later attempts; phones on normal DNS can connect after a few seconds of propagation.
 - Browser e2e: **PASS** — 20 PNG frames rendered by Rust (default **2×2, v30, T=1710**, 48 KiB, K=29) → `qrdrop-receiver.html` (zxing-wasm + JS codec) → reconstructed **49,152 bytes**, exact filename `Báo cáo cuối năm (bản thử).bin`, SHA-256 matches; **0.64 s** receive time inside a **1.51 s** total run. Image: `tools/e2e/e2e-result.png`.
 - Core benchmark: 5 MB / 10 MB random files for all 1/2/4/6 code layouts plus 10 MB gzipped text; every case matches SHA-256 and filename (`tools/e2e/core-benchmark.txt`).
 - Real UI (screenshots at 1920×1080 @125% scaling, DPI-aware; curated copies in `docs/screenshots/`):
-  - `docs/screenshots/home-dark.png` — Vietnamese Home, Dark theme, language/theme controls and the `secviva.com` credit on the status bar and footer.
-  - `docs/screenshots/home-light.png` — Home, Light theme.
-  - `docs/screenshots/prepare.png` — Vietnamese Preparation screen, countdown at 7 (of 8 s), 4 codes / 30 fps / 8 s controls, “Which code? All 4!” explainer, `secviva.com` footer.
+  - `docs/screenshots/home-dark.png` / `home-light.png` — Vietnamese Home in Dark/Light themes with the **Host web receiver (Cloudflare Tunnel)** button and `secviva.com` credit.
+  - `docs/screenshots/prepare.png` — Vietnamese Preparation screen with countdown, QR count/fps/countdown controls, and the “Which code? All 4!” explainer.
   - `docs/screenshots/streaming-100.png` — streaming 4 codes at 100%, `100% of source data sent` banner and **Finish** button.
   - `docs/screenshots/result.png` — Result screen after pressing **Finish**, with `secviva.com` below the buttons.
-  - `docs/screenshots/html-receiver-mobile.png` — HTML receiver at a 390px phone viewport: no horizontal overflow (`scrollWidth = clientWidth = 390`), centered `secviva.com` pill at the bottom.
-  - **< Back** and `Esc` verified: window restores from 1920×991 to 1250×700 and returns to Home; **Finish** appears after reaching 100% and opens the Result screen.
+  - `docs/screenshots/host-web-start.png` — Web Receiver intro before hosting, showing the detected cloudflared path and **Start hosting (Cloudflare Tunnel)** button.
+  - `docs/screenshots/host-web.png` — Web Receiver live: HTTPS `*.trycloudflare.com` URL QR, **Choose file to share / Copy URL / Open on this PC / Stop hosting** buttons, DNS 10–20 s hint.
+  - `docs/screenshots/html-receiver-mobile.png` — HTML receiver at a 390px phone viewport, centered `secviva.com` pill.
+  - **File picker**: the `#32770` dialog opens with `owner = HWND QRDrop`, becomes foreground and visibly overlays the app (`tools/e2e/dialog-test.png`).
+  - **Automatic maximize/restore**: during countdown at maximized 1920×991 → **4 codes (2×2)**; restoring the window to 1250×800 → automatically switches to **2 codes (2×1)**; maximizing again → back to **4 codes (2×2)** while the countdown keeps running (`tools/e2e/prep-max.png`, `prep-restored.png`, `prep-max2.png`).
 - APK: rebuilt with `./gradlew :app:assembleFossRelease` successfully (R8 + lint vital); `aapt2 dump resources` confirms the QRDrop icon; `aapt2 dump badging` shows label `QRDrop Receiver` and only `CAMERA` (+ AndroidX internal permission), with **no `INTERNET`/`ACCESS_NETWORK_STATE`**; `secviva.com` is present in `classes.dex`. Not installed on a physical phone (no device/emulator in the build environment). The Compose UI adds a centered `secviva.com` footer pill on both the camera-permission screen and the main receiver screen.
 
-### Prebuilt artifacts (`dist/`)
+### Prebuilt artifacts (`dist/`, v0.2.0)
 
 | File | Size | SHA-256 |
 | --- | ---: | --- |
-| `QRDrop.exe` (`secviva.com` credit, new HTML embedded) | 6,029,824 B | `5831ab5c2ae9e27d4e11e393ee1d173fbb87a3e4390ecd7c1422441a20ac97bc` |
+| `QRDrop.exe` (v0.2.0: web host, dialog parent, auto window, `secviva.com`) | 6,151,680 B | `dddfa6f0661abc153588457cb7fd966ea5033ebc7cf0461af26c473854589d1e` |
 | `qrdrop-receiver.apk` (icon + `secviva.com` credit) | 10,394,939 B | `88511b0179d0e5dc0baa44fdeb83473c75e0cbcde9a39d5c5492d0a632e5e023` |
 | `qrdrop-receiver.html` (`secviva.com` footer) | 1,346,966 B | `37a73ff355e0113b304e2603270afddef63756e2a14377b89bef9ef7929253c3` |
 
@@ -128,9 +152,10 @@ qrdrop/
 ├─ crates/qrdrop-core/       # protocol v3: frame, container, segmented fountain, gzip, SHA-256
 │  ├─ examples/e2e.rs        # 5 MB / 10 MB benchmark for 1/2/4/6 codes
 │  └─ tests/                 # qbeam v3 vectors + loss/multi-segment tests
-├─ crates/qrdrop-sender/     # egui/eframe GUI: Home, Preparation, QR streaming, progress, result
+├─ crates/qrdrop-sender/     # egui/eframe GUI: Home, Preparation, QR streaming, progress, result, web host
+│  ├─ src/host.rs            # local HTTP server + Cloudflare Quick Tunnel + cloudflared auto-download
 │  ├─ assets/                # Be Vietnam Pro fonts, embedded qrdrop-receiver.html
-│  └─ examples/export_frames.rs
+│  └─ examples/              # export_frames.rs, host_smoke.rs (real tunnel check)
 ├─ receiver/                 # HTML receiver source (from qbeam, localized) + build.py
 ├─ android/                  # APK receiver source (rebranded UI, new icon) + build README
 ├─ docs/screenshots/         # README screenshots (shared by both languages)
@@ -160,6 +185,8 @@ RUSTFLAGS="-C target-feature=+crt-static" cargo +stable-x86_64-pc-windows-gnu bu
 
 HTML receiver: edit files under `receiver/` and run `python receiver/build.py` from the repo root. The script writes `dist/qrdrop-receiver.html` **and** syncs `crates/qrdrop-sender/assets/qrdrop-receiver.html`; rebuild the sender afterwards because the HTML is embedded with `include_bytes!` and extracted next to the exe on first run. APK: see `android/README.md` (JDK 17 + Android SDK 36; `./gradlew :app:assembleFossRelease`).
 
+`cloudflared` is **not bundled** (keeps the repo/exe small and avoids shipping a third-party binary): on first hosting, the app downloads the official `cloudflared-windows-amd64.exe` from Cloudflare's GitHub releases into `%LOCALAPPDATA%\QRDrop\bin\cloudflared.exe` using `curl` (PowerShell fallback on Windows), or uses the binary you point to via `QRDROP_CLOUDFLARED`, place beside `QRDrop.exe`, or put on `PATH`. To smoke-test the hosting backend without the UI: `cargo run -p qrdrop-sender --example host_smoke` (prints the public URL, fetches it with `curl` and validates the content).
+
 ## Limitations and notes
 
 - **No encryption/authentication**: anyone who can film the screen can read the file. Do not use for sensitive data.
@@ -170,6 +197,8 @@ HTML receiver: edit files under `receiver/` and run `python receiver/build.py` f
 - Unicode filenames are preserved; the receiver strips paths, control characters and `.`/`..` names.
 - There is no native iPhone/iPad app; the HTML page may be blocked from accessing the camera over `file://` by Safari/Chrome on Android — use the Android APK in that case.
 - The APK is signed with the Android debug key (internal build). Public distribution requires your own release signing (`QBEAM_KEYSTORE`, see `android/README.md`).
+- **Web receiver / Cloudflare Quick Tunnel** requires **Internet** to load the receiver page on the phone (file data still never crosses the network). Free, account-less Quick Tunnels have **no uptime guarantee**, a random URL that changes on every start, and are subject to Cloudflare's Terms of Service; they are a convenience/testing option — use a named tunnel or stable self-hosting for production. Some local DNS resolvers may cache NXDOMAIN for a fresh hostname for seconds to tens of seconds; if the phone cannot find the site, wait and retry (or use another network/DNS). The local server serves only static HTML (`/`, `/qrdrop-receiver.html`, `/healthz`), has no upload endpoint and never serves file data.
+- **File picker**: the Windows build uses the native `rfd` dialog parented to the QRDrop HWND; in a headless environment with no window it simply returns no file. Closing the app stops the child `cloudflared` process.
 - Protocol maximum is 256 MB; 5–10 MB is the primary design target.
 
 ## Hashtags & topics
@@ -187,5 +216,6 @@ Repository topics: https://github.com/lavie3k/qrdrop/topics — `qr-code`, `qr-c
 | [RaptorQR](https://github.com/infrost/RaptorQR), [AirFerry](https://github.com/UR-SillyB/AirFerry) | RaptorQ/RFC 6330 with high throughput; AirFerry has a complex Rust core and restrictive licensing, so it was only used as reference, not code. |
 | [Decimen](https://github.com/tongatron/decimen-optical-transfer) | LT fountain + zxing-wasm, 2 MB limit, AGPL; reference only. |
 | [QRFerry](https://github.com/deedy/qr-data-transfer) | JS + RaptorQ/WASM; reference for container framing. |
+| [Cloudflare Quick Tunnel / cloudflared](https://github.com/cloudflare/cloudflared) (Apache-2.0) | Provides the free HTTPS URL for the self-hosted receiver HTML (no account required); the app downloads the official binary on demand and does **not bundle** it. |
 
 QRDrop chose qbeam v3 because it has a bit-level specification, cross-language test vectors, a camera-optimized receiver and proven 5–10 MB transfers. All Rust components (codec, container, fountain decoder, GUI, QR renderer, progress/result flow, i18n, themes, icons) are new QRDrop code.
